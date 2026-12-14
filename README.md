@@ -1,36 +1,40 @@
-<div align="center">
+<p align="center"><img alt="Gatuno API logo" src=".github/assets/logo.svg" width="96" /></p>
 
-![Angular][Angular.io]
-![Nestjs][Nestjs.io]
-![Mysql][Mysql.io]
-![Sass][Sass.io]
-![Docker][Docker.io]
-![JavaScript][JavaScript.io]
-![TypeScript][TypeScript.io]
-![Redis][Redis.io]
-![Selenium][Selenium.io]
-![BullMQ][BullMQ.io]
-![TypeORM][TypeORM.io]
+<h1 align="center">Gatuno API</h1>
 
-[![Contributors][contributors-shield]][contributors-url]
-[![Forks][forks-shield]][forks-url]
-[![Stargazers][stars-shield]][stars-url]
-[![Issues][issues-shield]][issues-url]
-[![Unlicense License][license-shield]][license-url]
+<p align="center">API do Gatuno em NestJS com GraphQL, MySQL e Kafka</p>
 
-<a href="https://github.com/bgluis/gatuno/">
-    <img src="docs/logo.svg" alt="Logo" width="140" height="140">
-</a>
+<p align="center"><b>Português (BR)</b> · <a href="README.en.md">English</a></p>
 
-  <h3>Gatuno</h3>
-  Uma biblioteca local
-</div>
+<p align="center">
+  <picture><source media="(prefers-color-scheme: dark)" srcset="https://shieldcn.dev/github/stars/gatuno-manga/api.svg?variant=secondary&size=sm&mode=dark" /><img alt="GitHub Stars" src="https://shieldcn.dev/github/stars/gatuno-manga/api.svg?variant=secondary&size=sm&mode=light" /></picture>
+  <picture><source media="(prefers-color-scheme: dark)" srcset="https://shieldcn.dev/github/forks/gatuno-manga/api.svg?variant=secondary&size=sm&mode=dark" /><img alt="GitHub Forks" src="https://shieldcn.dev/github/forks/gatuno-manga/api.svg?variant=secondary&size=sm&mode=light" /></picture>
+  <picture><source media="(prefers-color-scheme: dark)" srcset="https://shieldcn.dev/github/watchers/gatuno-manga/api.svg?variant=secondary&size=sm&mode=dark" /><img alt="Watchers" src="https://shieldcn.dev/github/watchers/gatuno-manga/api.svg?variant=secondary&size=sm&mode=light" /></picture>
+  <picture><source media="(prefers-color-scheme: dark)" srcset="https://shieldcn.dev/github/contributors/gatuno-manga/api.svg?theme=emerald&size=sm&mode=dark" /><img alt="Contributors" src="https://shieldcn.dev/github/contributors/gatuno-manga/api.svg?theme=emerald&size=sm&mode=light" /></picture>
+  <picture><source media="(prefers-color-scheme: dark)" srcset="https://shieldcn.dev/github/license/gatuno-manga/api.svg?variant=ghost&size=sm&mode=dark" /><img alt="License" src="https://shieldcn.dev/github/license/gatuno-manga/api.svg?variant=ghost&size=sm&mode=light" /></picture>
+</p>
+
+<p align="center">
+  <img alt="TypeScript" src="https://shieldcn.dev/badge/Language-TypeScript-3178C6.svg?logo=typescript&variant=branded&size=sm" />
+  <img alt="NestJS" src="https://shieldcn.dev/badge/Framework-NestJS-E0234E.svg?logo=nestjs&variant=branded&size=sm" />
+  <img alt="GraphQL" src="https://shieldcn.dev/badge/API-GraphQL-E10098.svg?logo=graphql&variant=branded&size=sm" />
+  <img alt="MySQL" src="https://shieldcn.dev/badge/Database-MySQL-4479A1.svg?logo=mysql&variant=branded&size=sm" />
+  <img alt="Apache Kafka" src="https://shieldcn.dev/badge/Messaging-Apache_Kafka-231F20.svg?logo=apachekafka&variant=branded&size=sm" />
+  <img alt="Docker" src="https://shieldcn.dev/badge/Tool-Docker-2496ED.svg?logo=docker&variant=branded&size=sm" />
+</p>
 
 # 📖 Sobre
 
-O Gatuno é um sistema desenvolvido para organizar e compartilhar uma coleção pessoal de e-books em uma rede local. A aplicação utiliza técnicas de web scraping para buscar metadados online — como capas, sinopses e autores.
+A Gatuno API é o backend do **Gatuno**, um sistema para organizar e compartilhar uma coleção pessoal de mangás e e-books em uma rede local. Ela atende o [frontend web](https://github.com/gatuno-manga/web) e o [app](https://github.com/gatuno-manga/app), guarda a biblioteca e coordena os outros serviços: pede a coleta das obras ao [Gatuno Scraper](https://github.com/gatuno-manga/scrapper) e o processamento das imagens ao [Gatuno File Processor](https://github.com/gatuno-manga/file-processor), ambos pelo Kafka.
 
-O projeto serve como um estudo sobre raspagem de dados, automação e criação de servidores web locais.
+É feita em **NestJS 11** com TypeScript e expõe REST (documentado no Swagger, em `/api/docs`) e GraphQL com Apollo (em `/api/graphql`). Entre os recursos principais estão:
+
+- **Biblioteca:** obras, capítulos, páginas e capas, sites de origem cadastrados, pedidos de novas obras e atualização automática das obras por agendamento.
+- **Usuários:** progresso de leitura, páginas salvas, favoritos, avaliações, coleções públicas ou compartilhadas e sincronização com o app.
+- **Autenticação:** JWT com refresh token, passkeys (WebAuthn), MFA, chaves de API e login com Google, Discord e GitHub.
+- **Tempo real:** eventos por Socket.IO e MQTT (EMQX), e notificações Web Push.
+- **Infraestrutura:** MySQL com replicação master-slave atrás do ProxySQL (TypeORM), Redis para cache e filas BullMQ, Meilisearch para busca e um storage compatível com S3 (RustFS) para os arquivos.
+- **Operação:** health checks em `/api/health`, métricas Prometheus em `/api/metrics`, logs estruturados com Pino e scripts de backup e de migração do banco em `scripts/`.
 
 # 📋 Motivo
 
@@ -40,257 +44,151 @@ Vivemos em uma era onde o acesso à informação digital é fundamental, porém 
 
 ### Requisitos
 
-- Habilitar a virtualização no BIOS do seu computador
-- Ter o Docker instalado
-- Ter o Docker Compose instalado
-
-### Instalação do Docker
-
-1. Acesse o site oficial: [https://www.docker.com/products/docker-desktop/](https://www.docker.com/products/docker-desktop/)
-2. Baixe e instale o Docker conforme seu sistema operacional (Linux, Windows ou Mac).
-
-3. Após instalar, verifique se está tudo certo:
-
-```bash
-docker --version
-docker-compose --version
-```
-
-### Configuração inicial
-
-1. Crie um arquivo `.env` na raiz do projeto baseado no arquivo `.env.example`:
-
-```bash
-cp .env.example .env
-```
-
-2. Configure as variáveis de ambiente necessárias no arquivo `.env` criado. 
-
-**Exemplo de configuração mínima:**
-
-```env
-NODE_ENV=development
-API_PORT=3000
-API_HOST=localhost:3000
-APP_HOST=localhost:4200
-API_SCHEME=http
-APP_SCHEME=http
-ALLOWED_URL=http://localhost:4200
-
-# Database configuration
-DB_TYPE=mysql
-DB_NAME=gatuno
-DB_USER=gatuno
-DB_PASS=sua_senha_aqui
-DB_PORT=3306
-DB_MASTER_HOST=database-master
-DB_SLAVE_HOSTS=database-slave-1,database-slave-2
-
-# Authentication
-JWT_ACCESS_SECRET=seu_secret_jwt_access
-JWT_REFRESH_SECRET=seu_secret_jwt_refresh
-USERADMIN_EMAIL=admin@example.com
-USERADMIN_PASSWORD=senha_admin
-
-# Redis
-REDIS_HOST=redis
-REDIS_PASSWORD=sua_senha_redis
-```
-
-### Executando o ambiente de desenvolvimento
-
-1. No diretório raiz do projeto, inicie os containers:
-
-```bash
-docker compose -f docker-compose.common.yml -f docker-compose.dev.yml up -d --build
-```
-
-`docker-compose.dev.yml` é um override e deve ser usado em conjunto com `docker-compose.common.yml`.
-
-2. Aguarde todos os serviços iniciarem. Você pode verificar o status com:
-
-```bash
-docker compose -f docker-compose.common.yml -f docker-compose.dev.yml ps
-```
-
-3. A replicação MySQL (Master-Slave) é configurada automaticamente pelos scripts de inicialização:
-
-- `database/master/init.sh`
-- `database/slave/init.sh`
-
-Não é necessário executar script manual `init-slave.sh`.
-
-4. Acesse os serviços:
-
-- **Aplicação Frontend**: http://localhost:4200
-- **API Backend**: http://localhost:3000
-
-Ferramentas opcionais (executadas separadamente):
-
-```bash
-docker compose -f docker-compose.tools.yml up -d --build
-```
-
-- **PhpMyAdmin**: http://localhost:8080
-- **Redis Commander**: http://localhost:8081
-
-### Executando o ambiente de produção
-
-Para produção, ajuste as variáveis no `.env` da raiz.
-
-1. Configure as variáveis de ambiente para produção no arquivo `.env`:
-
-```env
-NODE_ENV=production
-API_HOST=api.seudominio.com
-APP_HOST=seudominio.com
-API_PORT=3000
-APP_PORT=4000
-```
-
-2. Inicie os containers de produção:
-
-```bash
-docker compose -f docker-compose.common.yml -f docker-compose.prod.yml up -d --build
-```
-`docker-compose.prod.yml` também é override e deve ser usado em conjunto com `docker-compose.common.yml`.
-
-3. Verifique saúde da replicação:
-
-```bash
-docker exec gatuno-database-slave-1 mysql -uroot -p"${DB_PASS}" -e "SHOW REPLICA STATUS\\G"
-docker exec gatuno-database-slave-2 mysql -uroot -p"${DB_PASS}" -e "SHOW REPLICA STATUS\\G"
-```
-
-### Observabilidade de logs da API (PLG Stack)
-
-O projeto possui stack de observabilidade com Prometheus + Grafana + Alertmanager e agora inclui Loki + Promtail para logs da API.
-
-Fluxo de logs:
-
-- Promtail coleta logs Docker do container `gatuno-api`
-- Loki armazena os logs com retenção inicial de 30 dias
-- Grafana consulta métricas (Prometheus) e logs (Loki)
-
-Subir apenas monitoramento:
-
-```bash
-docker compose -f docker-compose.monitoring.yml up -d
-```
-
-Subir ambiente de desenvolvimento + monitoramento:
-
-```bash
-docker compose -f docker-compose.common.yml -f docker-compose.dev.yml up -d --build
-docker compose -f docker-compose.monitoring.yml up -d
-```
-
-Subir ambiente de produção + monitoramento:
-
-```bash
-docker compose -f docker-compose.common.yml -f docker-compose.prod.yml up -d --build
-docker compose -f docker-compose.monitoring.yml up -d
-```
-
-Validação rápida:
-
-```bash
-# Estado dos serviços de monitoramento
-docker compose -f docker-compose.monitoring.yml ps
-
-# Verificar envio de logs pelo Promtail
-docker compose -f docker-compose.monitoring.yml logs -f promtail
-```
-
-Endpoints úteis:
-
-- Grafana: http://localhost:3002
-- Prometheus: http://localhost:9090
-- Loki: http://localhost:3100/ready
-
-No Grafana, use o datasource `Loki` no Explore e consulte por labels da API, por exemplo:
-
-```text
-{job="gatuno-api"}
-{service="api", container="gatuno-api"}
-```
-
-### Comandos úteis
-
-**Parar os containers:**
-
-```bash
-docker compose -f docker-compose.common.yml -f docker-compose.dev.yml down
-```
-
-**Ver logs dos serviços:**
-
-```bash
-docker compose -f docker-compose.common.yml -f docker-compose.dev.yml logs -f [nome_do_serviço]
-```
-
-**Reiniciar um serviço específico:**
-
-```bash
-docker compose -f docker-compose.common.yml -f docker-compose.dev.yml restart [nome_do_serviço]
-```
-
-**Remover volumes (atenção: apaga os dados):**
-
-```bash
-docker compose -f docker-compose.common.yml -f docker-compose.dev.yml down -v
-```
-
-**Verificar status da replicação:**
-
-```bash
-docker exec gatuno-database-slave-1 mysql -uroot -p"${DB_PASS}" -e "SHOW REPLICA STATUS\G"
-docker exec gatuno-database-slave-2 mysql -uroot -p"${DB_PASS}" -e "SHOW REPLICA STATUS\G"
-```
-
-### Estrutura dos serviços
-
-O projeto utiliza os seguintes serviços:
-
-- **api**: Backend NestJS (porta 3000)
-- **app (dev)**: Frontend Angular (porta 4200)
-- **app (prod)**: Frontend Angular (porta 4000)
-- **database-master**: MySQL Master (porta 3306)
-- **database-slave-1**: MySQL Slave 1 (porta 3307)
-- **database-slave-2**: MySQL Slave 2 (porta 3308)
-- **redis**: Cache Redis (porta 6379)
-
-Serviços opcionais de ferramentas (`docker-compose.tools.yml`):
-
-- **redis-commander**: Interface web para Redis (porta 8081)
-- **phpmyadmin**: Interface web para MySQL (porta 8080)
+- [Docker](https://docs.docker.com/get-started/get-docker/) com Docker Compose (opção Docker)
+- [Node.js](https://nodejs.org/en/download) 24.14.0 (execução local)
+- Os serviços de que a API depende, acessíveis pela rede (execução local): [MySQL](https://dev.mysql.com/downloads/mysql/) 8.4, [Redis](https://redis.io/downloads/) 7.4, [Apache Kafka](https://kafka.apache.org/downloads) 4.0.2, [Meilisearch](https://www.meilisearch.com/docs/learn/self_hosted/install_meilisearch_locally) v1.12, um broker MQTT como o [EMQX](https://www.emqx.com/en/downloads-and-install/broker) 5.8.0 e um storage compatível com S3, como o [RustFS](https://github.com/rustfs/rustfs)
+
+### Instalação
+
+1. Clone o repositório:
+
+   ```sh
+   git clone https://github.com/gatuno-manga/api.git
+   ```
+
+2. Entre no diretório do projeto e crie o `.env` a partir do exemplo:
+
+   ```sh
+   cd api
+   cp .env.example .env
+   ```
+
+#### Opção 1: Docker
+
+3. Suba a API e a infraestrutura (MySQL master e duas réplicas, ProxySQL, Redis, Kafka, EMQX, Meilisearch e RustFS). A replicação do MySQL é configurada pelos scripts `database/master/init.sh` e `database/slave/init.sh`.
+
+   ```sh
+   # desenvolvimento, com hot reload e debugger na porta 9229
+   docker compose -f docker-compose.common.yml -f docker-compose.dev.yml up -d --build
+
+   # produção: ajuste NODE_ENV, API_HOST e APP_HOST no .env antes
+   docker compose -f docker-compose.common.yml -f docker-compose.prod.yml up -d --build
+   ```
+
+   A API fica em `http://localhost:3000`, ou na porta definida em `API_PORT`.
+
+4. Opcional: as ferramentas de desenvolvimento (phpMyAdmin, Redis Commander e Kafka UI) e o monitoramento (Prometheus, Grafana, Loki, Promtail e Alertmanager) têm arquivos Compose próprios.
+
+   ```sh
+   docker compose -f docker-compose.tools.yml up -d
+   docker compose -f docker-compose.monitoring.yml up -d
+   ```
+
+#### Opção 2: Execução local
+
+3. Aponte o `.env` para os serviços que estão rodando (`DB_HOST`, `DB_PORT`, `REDIS_HOST`, `KAFKA_HOST`, `MEILI_HOST`, `RUSTFS_ENDPOINT`, `NANOMQ_HOST`) e acrescente `API_URL` e `APP_URL`, que no Docker são montadas pelo Compose. Por exemplo:
+
+   ```env
+   API_URL=http://localhost:3000
+   APP_URL=http://localhost:4200
+   ```
+
+4. Instale as dependências e inicie em modo de desenvolvimento:
+
+   ```sh
+   npm ci
+   npm run start:dev
+   ```
+
+   Para produção, gere o build e inicie a versão compilada:
+
+   ```sh
+   npm run build
+   npm run start:prod
+   ```
+
+# ⚙️ Variáveis de Ambiente
+
+| Variável | Descrição | Padrão |
+| :--- | :--- | :--- |
+| `COMPOSE_FILE` | Arquivos Compose usados por `docker compose` sem `-f`, separados por `:`. | - |
+| `NODE_ENV` | Ambiente da aplicação (`development`, `production` ou `test`). Fora de `production`, o playground do GraphQL e o Swagger ficam ativos. | `development` |
+| `ENABLE_SWAGGER` | Ativa o Swagger em qualquer ambiente, inclusive em produção. | `false` |
+| `API_PORT` | Porta do host mapeada para a porta 3000 da API no Docker Compose. | - |
+| `API_HOST` | Host público da API. O Compose monta `API_URL` como `<API_SCHEME>://<API_HOST>`. | - |
+| `APP_HOST` | Host público do frontend. O Compose monta `APP_URL` como `<APP_SCHEME>://<APP_HOST>`. | - |
+| `API_SCHEME` | Esquema de `API_URL`. | `https` |
+| `APP_SCHEME` | Esquema de `APP_URL`. | `https` |
+| `ALLOWED_URL` | Origens liberadas no CORS, separadas por vírgula. Vazia, vale `APP_URL`. | `APP_URL` |
+| `DB_TYPE` | Tipo do banco no TypeORM. Obrigatória. | - |
+| `DB_NAME` | Nome do banco. Obrigatória. | - |
+| `DB_USER` | Usuário do banco. Obrigatória. | - |
+| `DB_PASS` | Senha do banco. Obrigatória. | - |
+| `DB_HOST` | Host do banco. No Compose, a API fala com o ProxySQL. | `proxysql` |
+| `DB_PORT` | Porta do banco. Obrigatória. No Compose, é a porta 6033 do ProxySQL. | - |
+| `DB_MASTER_EXTERNAL_PORT` | Porta do host mapeada para o MySQL master no Compose de desenvolvimento. | - |
+| `DB_SLAVE_1_EXTERNAL_PORT` | Porta do host mapeada para a primeira réplica. | - |
+| `DB_SLAVE_2_EXTERNAL_PORT` | Porta do host mapeada para a segunda réplica. | - |
+| `DB_REPL_USER` | Usuário de replicação criado no master e usado pelas réplicas. | - |
+| `DB_REPL_PASS` | Senha do usuário de replicação. | - |
+| `REDIS_HOST` | Host do Redis. Obrigatória. | - |
+| `REDIS_PORT` | Porta do Redis. | `6379` |
+| `REDIS_PASSWORD` | Senha do Redis. | - |
+| `JWT_ACCESS_SECRET` | Segredo dos access tokens. Troque em produção. | `default_secret` |
+| `JWT_ACCESS_EXPIRATION` | Validade do access token (`15m`, `1h`…). | `15m` |
+| `JWT_REFRESH_SECRET` | Segredo dos refresh tokens. Troque em produção. | `default_refresh_secret` |
+| `JWT_REFRESH_EXPIRATION` | Validade do refresh token. | `7d` |
+| `JWT_ISSUER` | Emissor (`iss`) dos tokens. | `gatuno-auth` |
+| `JWT_AUDIENCE` | Audiência (`aud`) dos tokens. | `gatuno-api` |
+| `WEBAUTHN_RP_NAME` | Nome do Relying Party exibido nas passkeys. | `Gatuno` |
+| `WEBAUTHN_RP_ID` | ID do Relying Party das passkeys. Vazia, usa o host de `APP_URL`. | host de `APP_URL` |
+| `ANDROID_PACKAGE_NAME` | Pacote do app Android para App Links e passkeys. | `com.gatuno.app` |
+| `ANDROID_SHA256_FINGERPRINTS` | Fingerprints SHA-256 do certificado do app, separadas por vírgula. | - |
+| `ANDROID_APPS` | Array JSON com vários apps (`packageName` e `sha256Fingerprints`). Quando definida, substitui as duas anteriores. | - |
+| `MFA_ENCRYPTION_SECRET` | Segredo que cifra os dados de MFA, com no mínimo 16 caracteres. | `JWT_REFRESH_SECRET` |
+| `USERADMIN_EMAIL` | E-mail do administrador inicial. Obrigatória. | - |
+| `USERADMIN_PASSWORD` | Senha do administrador inicial. Obrigatória. | - |
+| `CHAPTER_SCRAPING_CONCURRENCY` | Concorrência da fila de coleta de capítulos. | `6` |
+| `COVER_IMAGE_CONCURRENCY` | Concorrência da fila de capas. | `3` |
+| `FIX_CHAPTER_CONCURRENCY` | Concorrência da fila de correção de capítulos. | `2` |
+| `BOOK_UPDATE_CONCURRENCY` | Concorrência da fila de atualização de obras. | `2` |
+| `RUSTFS_ACCESS_KEY` | Chave de acesso do RustFS, usada pelo container do storage e pelo script de inicialização. | `rustfsadmin` |
+| `RUSTFS_SECRET_KEY` | Chave secreta do RustFS. | `rustfsadmin` |
+| `RUSTFS_BUCKET` | Bucket padrão dos arquivos. | `gatuno-files` |
+| `RUSTFS_ENDPOINT` | Endpoint S3 usado pela API. | `http://rustfs:9000` |
+| `RUSTFS_PUBLIC_URL` | URL pública dos arquivos. Vazia, vale `<API_URL>/api/data`. | `<API_URL>/api/data` |
+| `RUSTFS_REGION` | Região S3. | `us-east-1` |
+| `RUSTFS_EXTRA_REFERERS` | Referers extras liberados nos buckets públicos, separados por vírgula. No Compose, o valor vem de `ALLOWED_URL`. | - |
+| `RUSTFS_PUBLIC_BUCKETS` | Buckets com leitura pública por Referer, separados por espaço. | `books users processing system` |
+| `KAFKA_HOST` | Host do broker Kafka. | `kafka` |
+| `KAFKA_PORT` | Porta interna do broker Kafka. | `9092` |
+| `KAFKA_PORT_EXTERNAL` | Porta do host mapeada para o listener externo do Kafka. | `9092` |
+| `PHPMYADMIN_PORT` | Porta do phpMyAdmin em `docker-compose.tools.yml`. | - |
+| `REDISCOMMANDER_PORT` | Porta do Redis Commander em `docker-compose.tools.yml`. | - |
+| `NANOMQ_HOST` | Host do broker MQTT. No Compose, é o EMQX. | `nanomq` |
+| `NANOMQ_PORT` | Porta MQTT do broker. | `1883` |
+| `NANOMQ_WS_PORT` | Porta MQTT sobre WebSocket. | `8083` |
+| `VAPID_PUBLIC_KEY` | Chave pública VAPID do Web Push (`npx web-push generate-vapid-keys`). | - |
+| `VAPID_PRIVATE_KEY` | Chave privada VAPID do Web Push. | - |
+| `VAPID_SUBJECT` | Contato VAPID, como `mailto:admin@example.com`. | - |
+| `MEILI_MASTER_KEY` | Chave mestra do Meilisearch. | - |
+| `MEILI_HOST` | URL do Meilisearch. | `http://meilisearch:7700` |
+| `LOG_LEVEL` | Regras de nível de log por contexto, como `context=AuthService;level=debug/context=*;level=info`. | `context=*;level=info` |
+| `LOG_REDACT_PATHS` | Campos ocultados nos logs, em JSON path, separados por vírgula. | cabeçalhos de autenticação, cookies e senhas |
+| `LOG_SAMPLING_RATE` | Fração dos logs `info`, `debug` e `trace` que são gravados (0.0 a 1.0). | `1.0` |
+| `METRICS_ENABLED` | Ativa o endpoint de métricas Prometheus. | `true` |
+| `METRICS_PATH` | Caminho das métricas. | `/api/metrics` |
+| `METRICS_PREFIX` | Prefixo das métricas. | `gatuno_` |
+| `HEALTH_HEAP_LIMIT_MB` | Limite de heap, em MB, do health check. | `300` |
+| `HEALTH_RSS_LIMIT_MB` | Limite de RSS, em MB, do health check. | `500` |
+| `HEALTH_DISK_THRESHOLD_PERCENT` | Fração de uso do disco que reprova o health check do storage. | `0.7` |
 
 # 🤝 Contribuidores
 
- <a href = "https://github.com/bgluis/gatuno/graphs/contributors">
-   <img src = "https://contrib.rocks/image?repo=bgluis/gatuno"/>
- </a>
- <!-- Links -->
- <!-- https://github.com/iuricode/readme-template-->
+<a href="https://github.com/gatuno-manga/api/graphs/contributors">
+  <picture><source media="(prefers-color-scheme: dark)" srcset="https://shieldcn.dev/contributors/gatuno-manga/api.svg?title=false&preset=transparent&border=false&mode=dark" /><img alt="Contribuidores" src="https://shieldcn.dev/contributors/gatuno-manga/api.svg?title=false&preset=transparent&border=false&mode=light" /></picture>
+</a>
 
-[repossitory-path]: bgluis/gatuno/
-[contributors-shield]: https://img.shields.io/github/contributors/bgluis/gatuno.svg?style=for-the-badge
-[contributors-url]: https://github.com/bgluis/gatuno/graphs/contributors
-[forks-shield]: https://img.shields.io/github/forks/bgluis/gatuno.svg?style=for-the-badge
-[forks-url]: https://github.com/bgluis/gatuno/network/members
-[stars-shield]: https://img.shields.io/github/stars/bgluis/gatuno.svg?style=for-the-badge
-[stars-url]: https://github.com/bgluis/gatuno/stargazers
-[issues-shield]: https://img.shields.io/github/issues/bgluis/gatuno.svg?style=for-the-badge
-[issues-url]: https://github.com/bgluis/gatuno/issues
-[license-shield]: https://img.shields.io/github/license/bgluis/gatuno.svg?style=for-the-badge
-[license-url]: https://github.com/bgluis/gatuno/blob/master/LICENSE.txt
-[Angular.io]: https://img.shields.io/badge/Angular-DD0031?style=for-the-badge&logo=angular&logoColor=white
-[Nestjs.io]: https://img.shields.io/badge/nestjs-%23E0234E.svg?style=for-the-badge&logo=nestjs&logoColor=white
-[Mysql.io]: https://img.shields.io/badge/MySQL-00000F?style=for-the-badge&logo=mysql&color=00758f&logoColor=white
-[Sass.io]: https://img.shields.io/badge/Sass-000?style=for-the-badge&logo=sass&color=cc6699&logoColor=white
-[Docker.io]: https://img.shields.io/badge/Docker-2496ED?style=for-the-badge&logo=docker&logoColor=white
-[JavaScript.io]: https://img.shields.io/badge/JavaScript-F7DF1E?style=for-the-badge&logo=javascript&logoColor=black
-[TypeScript.io]: https://img.shields.io/badge/TypeScript-007ACC?style=for-the-badge&logo=typescript&logoColor=white
-[Redis.io]: https://img.shields.io/badge/Redis-DC382D?style=for-the-badge&logo=redis&logoColor=white
-[BullMQ.io]: https://img.shields.io/badge/BullMQ-339933?style=for-the-badge&logo=node.js&logoColor=white
-[TypeORM.io]: https://img.shields.io/badge/TypeORM-FE0803?logo=typeorm&logoColor=fff&style=for-the-badge
+# 📄 Licença
+
+Distribuído sob a licença [MIT](LICENSE).
