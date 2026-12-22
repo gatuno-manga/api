@@ -1,3 +1,5 @@
+import type { StringValue } from 'ms';
+
 export class DatabaseConfig {
 	constructor(
 		public readonly type: string,
@@ -20,9 +22,9 @@ export class RedisConfig {
 export class JwtConfig {
 	constructor(
 		public readonly accessSecret: string,
-		public readonly accessExpiration: string,
+		public readonly accessExpiration: StringValue,
 		public readonly refreshSecret: string,
-		public readonly refreshExpiration: string,
+		public readonly refreshExpiration: StringValue,
 		public readonly issuer: string,
 		public readonly audience: string,
 	) {}
@@ -35,7 +37,7 @@ export class SecurityConfig {
 		public readonly mfaIssuerName: string,
 		public readonly mfaEncryptionSecret: string,
 		public readonly mfaStepUpEnabled: boolean,
-		public readonly mfaChallengeExpiration: string,
+		public readonly mfaChallengeExpiration: StringValue,
 		public readonly authApiKeyDefaultExpiration: string,
 		public readonly authApiKeyMaxExpiration: string,
 	) {}
