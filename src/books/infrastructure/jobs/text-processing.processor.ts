@@ -10,7 +10,7 @@ import { Inject, Logger, OnModuleInit } from '@nestjs/common';
 import { ClientKafka } from '@nestjs/microservices';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Job } from 'bullmq';
-import * as cheerio from 'cheerio';
+import { Parser } from 'htmlparser2';
 import { Repository } from 'typeorm';
 
 const QUEUE_NAME = 'text-processing-queue';
@@ -136,13 +136,18 @@ export class TextProcessingProcessor
 			.hostname;
 
 		if (format === ContentFormat.HTML) {
-			const $ = cheerio.load(content);
-			$('img').each((_, img) => {
-				const src = $(img).attr('src');
-				if (src && this.isExternalUrl(src, internalHost)) {
-					urls.push(src);
-				}
+			const parser = new Parser({
+				onopentag: (name, { src }) => {
+					if (
+						name === 'img' &&
+						src &&
+						this.isExternalUrl(src, internalHost)
+					) {
+						urls.push(src);
+					}
+				},
 			});
+			parser.end(content);
 		} else if (format === ContentFormat.MARKDOWN) {
 			// Dynamic import for ESM remark packages
 			const { remark } = await import('remark');

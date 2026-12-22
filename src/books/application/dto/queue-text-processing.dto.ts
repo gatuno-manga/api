@@ -15,7 +15,7 @@ export class QueueTextProcessingDto {
 	source: 'CHAPTER' | 'COMMENT';
 
 	/**
-	 * Formato do texto para escolher o parser adequado (remark ou cheerio)
+	 * Formato do texto para escolher o parser adequado (remark ou htmlparser2)
 	 */
 	format: ContentFormat;
 }

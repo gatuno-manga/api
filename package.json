@@ -65,10 +65,9 @@
 		"argon2": "^0.44.0",
 		"axios": "^1.22.0",
 		"bcrypt": "^6.0.0",
-		"bullmq": "^5.81.6",
+		"bullmq": "^6.9.0",
 		"cache-manager": "^7.2.12",
 		"cacheable": "^1.10.4",
-		"cheerio": "^1.2.0",
 		"class-transformer": "^0.5.1",
 		"class-validator": "^0.14.4",
 		"cookie-parser": "^1.4.7",
@@ -76,6 +75,7 @@
 		"eventemitter2": "^6.4.9",
 		"graphql": "^16.15.0",
 		"graphql-type-json": "^0.3.2",
+		"htmlparser2": "^10.1.0",
 		"ioredis": "^5.6.1",
 		"joi": "^17.13.9",
 		"kafkajs": "^2.2.4",
@@ -153,6 +153,16 @@
 		"tsconfig-paths": "^4.2.0",
 		"typescript": "^5.8.3",
 		"typescript-eslint": "^8.77.0"
+	},
+	"overrides": {
+		"@graphql-tools/utils": "^12.1.0",
+		"ws@8": "^8.23.4",
+		"archiver-utils": {
+			"glob": "^15.0.9"
+		},
+		"typeorm": {
+			"glob": "^15.0.9"
+		}
 	},
 	"jest": {
 		"moduleFileExtensions": ["js", "json", "ts"],
