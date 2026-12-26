@@ -1,4 +1,5 @@
 import { MEILI_CLIENT } from '@/infrastructure/meilisearch/meilisearch.constants';
+import { BookChaptersCursorOptionsDto } from '@books/application/dto/book-chapters-cursor-options.dto';
 import { I_AUTHOR_REPOSITORY } from '@books/application/ports/author-repository.interface';
 import { I_BOOK_REPOSITORY } from '@books/application/ports/book-repository.interface';
 import { I_CHAPTER_REPOSITORY } from '@books/application/ports/chapter-repository.interface';
@@ -727,6 +728,62 @@ describe('BookQueryService (Search Optimization)', () => {
 					6,
 				);
 			});
+		});
+	});
+
+	describe('chapter list paging', () => {
+		// 250 chapters, as the repository would answer them: after the cursor
+		// position, at most the requested number of rows.
+		const chapters = Array.from({ length: 250 }, (_, position) => ({
+			id: `550e8400-e29b-41d4-a716-${String(position).padStart(12, '0')}`,
+			index: position + 1,
+			languageCode: 'en',
+		}));
+
+		beforeEach(() => {
+			bookRepository.findById = jest.fn().mockResolvedValue({});
+			userAccessPolicyService.evaluateAccessForBook = jest
+				.fn()
+				.mockResolvedValue({ blocked: false });
+			chapterRepository.findAvailableLanguagesByBookId = jest
+				.fn()
+				.mockResolvedValue(['en']);
+			chapterRepository.findChaptersByBookIdWithCursor = jest.fn(
+				async (_bookId, { after, limit }) =>
+					chapters
+						.filter(
+							(chapter) => chapter.index > (after?.index ?? 0),
+						)
+						.slice(0, limit),
+			);
+		});
+
+		const page = (cursor?: string) => {
+			const options = new BookChaptersCursorOptionsDto();
+			options.cursor = cursor;
+			options.limit = 100;
+			return service.getChapters('book-1', options);
+		};
+
+		it('should report a next page until every chapter is served once', async () => {
+			const first = await page();
+			const second = await page(first.nextCursor as string);
+			const third = await page(second.nextCursor as string);
+
+			expect(
+				[first, second, third].map((result) => result.hasNextPage),
+			).toEqual([true, true, false]);
+			expect(third.nextCursor).toBeNull();
+			const served = [first, second, third].flatMap((result) =>
+				result.data.map((chapter) => chapter.id),
+			);
+			expect(served).toEqual(chapters.map((chapter) => chapter.id));
+		});
+
+		it('should reject a cursor it cannot continue', async () => {
+			await expect(page('MTAw')).rejects.toThrow(
+				InvalidBookListCursorException,
+			);
 		});
 	});
 

@@ -227,14 +227,24 @@ export class TypeOrmChapterRepositoryAdapter implements IChapterRepository {
 			});
 		}
 
-		if (options.cursorIndex !== undefined && options.cursorIndex !== null) {
-			const operator = options.order === 'DESC' ? '<' : '>';
-			chaptersQuery.andWhere(`chapter.index ${operator} :cursorIndex`, {
-				cursorIndex: options.cursorIndex,
-			});
+		const direction = options.order || 'ASC';
+
+		if (options.after) {
+			const operator = direction === 'DESC' ? '<' : '>';
+			chaptersQuery.andWhere(
+				`(chapter.index ${operator} :afterIndex OR (chapter.index = :afterIndex AND (chapter.languageCode ${operator} :afterLanguageCode OR (chapter.languageCode = :afterLanguageCode AND chapter.id ${operator} :afterId))))`,
+				{
+					afterIndex: options.after.index,
+					afterLanguageCode: options.after.languageCode,
+					afterId: options.after.id,
+				},
+			);
 		}
 
-		chaptersQuery.orderBy('chapter.index', options.order || 'ASC');
+		chaptersQuery
+			.orderBy('chapter.index', direction)
+			.addOrderBy('chapter.languageCode', direction)
+			.addOrderBy('chapter.id', direction);
 
 		if (options.limit) {
 			chaptersQuery.limit(options.limit);

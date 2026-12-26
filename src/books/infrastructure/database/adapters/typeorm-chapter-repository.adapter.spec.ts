@@ -16,6 +16,7 @@ describe('TypeOrmChapterRepositoryAdapter', () => {
 		select: jest.fn().mockReturnThis(),
 		addSelect: jest.fn().mockReturnThis(),
 		orderBy: jest.fn().mockReturnThis(),
+		addOrderBy: jest.fn().mockReturnThis(),
 		limit: jest.fn().mockReturnThis(),
 		getMany: jest.fn(),
 		getRawMany: jest.fn(),
@@ -135,19 +136,38 @@ describe('TypeOrmChapterRepositoryAdapter', () => {
 			expect(mockQueryBuilder.getRawMany).toHaveBeenCalled();
 		});
 
-		it('should apply cursor index filter', async () => {
-			mockQueryBuilder.getMany.mockResolvedValue([]);
+		it.each([
+			['ASC', '>'],
+			['DESC', '<'],
+		] as const)(
+			'should page %s by index, language and id',
+			async (order, operator) => {
+				mockQueryBuilder.getMany.mockResolvedValue([]);
+				const after = { index: 5, languageCode: 'en', id: 'chapter-5' };
 
-			await adapter.findChaptersByBookIdWithCursor('book-1', {
-				cursorIndex: 5,
-				order: 'ASC',
-			});
+				await adapter.findChaptersByBookIdWithCursor('book-1', {
+					after,
+					order,
+				});
 
-			expect(mockQueryBuilder.andWhere).toHaveBeenCalledWith(
-				'chapter.index > :cursorIndex',
-				{ cursorIndex: 5 },
-			);
-		});
+				expect(mockQueryBuilder.andWhere).toHaveBeenCalledWith(
+					`(chapter.index ${operator} :afterIndex OR (chapter.index = :afterIndex AND (chapter.languageCode ${operator} :afterLanguageCode OR (chapter.languageCode = :afterLanguageCode AND chapter.id ${operator} :afterId))))`,
+					{
+						afterIndex: 5,
+						afterLanguageCode: 'en',
+						afterId: 'chapter-5',
+					},
+				);
+				expect(mockQueryBuilder.orderBy).toHaveBeenCalledWith(
+					'chapter.index',
+					order,
+				);
+				expect(mockQueryBuilder.addOrderBy.mock.calls).toEqual([
+					['chapter.languageCode', order],
+					['chapter.id', order],
+				]);
+			},
+		);
 	});
 
 	describe('findStuckChapters', () => {
