@@ -1,17 +1,35 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Inject, Injectable, Logger } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { InjectRepository } from '@nestjs/typeorm';
+import {
+	parseReadingProgressRow,
+	readChapterId,
+} from '@users/application/mappers/reading-progress-row.parser';
 import { UserResourcesMapper } from '@users/application/mappers/user-resources.mapper';
-import { SyncStrategyResolver } from '@users/application/strategies/sync-strategy.resolver';
+import {
+	IChapterLookup,
+	I_CHAPTER_LOOKUP,
+} from '@users/application/ports/chapter-lookup.interface';
+import {
+	ReadingProgressChapterNotFoundError,
+	ReadingProgressConflictError,
+} from '@users/domain/errors/reading-progress.errors';
+import { readingProgressCursor } from '@users/domain/reading-progress-cursor';
 import { ReadingProgress } from '@users/infrastructure/database/entities/reading-progress.entity';
+import {
+	PRIMARY_READ,
+	ReadingProgressWriter,
+	WriteOutcome,
+} from '@users/infrastructure/database/repositories/typeorm-reading-progress.writer';
 import {
 	BulkReadingProgressDto,
 	ReadingProgressResponseDto,
+	ReadingProgressResultDto,
 	SaveReadingProgressDto,
 	SyncReadingProgressDto,
 	SyncResponseDto,
 } from '@users/infrastructure/http/dto/reading-progress.dto';
-import { In, MoreThan, Not, Repository } from 'typeorm';
+import { In, MoreThanOrEqual, Not, Repository } from 'typeorm';
 
 @Injectable()
 export class ReadingProgressService {
@@ -21,58 +39,115 @@ export class ReadingProgressService {
 		@InjectRepository(ReadingProgress)
 		private readonly progressRepository: Repository<ReadingProgress>,
 		private readonly eventEmitter: EventEmitter2,
-		private readonly syncStrategyResolver: SyncStrategyResolver,
+		private readonly progressWriter: ReadingProgressWriter,
+		@Inject(I_CHAPTER_LOOKUP)
+		private readonly chapterLookup: IChapterLookup,
 		private readonly userResourcesMapper: UserResourcesMapper,
 	) {}
 
 	/**
-	 * Salva ou atualiza o progresso de leitura de um capítulo
+	 * Salva o progresso de um capítulo, se baseado no registro atual
 	 */
 	async saveProgress(
 		userId: string,
 		dto: SaveReadingProgressDto,
 	): Promise<ReadingProgressResponseDto> {
-		let progress = await this.progressRepository.findOne({
-			where: { userId, chapterId: dto.chapterId },
-			withDeleted: true,
-		});
+		const bookIds = await this.findBookIds([dto.chapterId]);
+		if (!this.belongsToBook(dto, bookIds)) {
+			throw new ReadingProgressChapterNotFoundError();
+		}
 
-		if (progress) {
-			// Se o registro estava deletado, restaura ao salvar novo progresso
-			if (progress.deletedAt) {
-				progress.deletedAt = undefined;
-			}
+		const outcome = await this.write(userId, dto);
+		const progress = this.userResourcesMapper.toReadingProgressDto(
+			outcome.row,
+		);
+		if (outcome.status === 'conflict') {
+			throw new ReadingProgressConflictError(progress);
+		}
 
-			// Atualiza apenas se o novo índice for maior ou se for marcado como completo
-			if (dto.pageIndex > progress.pageIndex || dto.completed) {
-				progress.pageIndex = dto.pageIndex;
-				progress.totalPages = dto.totalPages ?? progress.totalPages;
-				progress.completed = dto.completed ?? progress.completed;
+		return progress;
+	}
+
+	/**
+	 * Aplica cada linha enviada e responde um resultado por linha, na ordem
+	 */
+	async pushProgress(
+		userId: string,
+		rows: unknown[],
+	): Promise<ReadingProgressResultDto[]> {
+		const parsed = rows.map((row) => parseReadingProgressRow(row));
+		const bookIds = await this.findBookIds(
+			parsed.flatMap((row) => (row ? [row.chapterId] : [])),
+		);
+
+		const results: ReadingProgressResultDto[] = [];
+		// Sequential: two rows of one chapter must be decided in order.
+		for (const [index, row] of parsed.entries()) {
+			const chapterId = readChapterId(rows[index]);
+			if (!row) {
+				results.push({
+					index,
+					chapterId,
+					status: 'rejected',
+					reason: 'invalid',
+				});
+				continue;
 			}
-		} else {
-			progress = this.progressRepository.create({
-				userId,
-				chapterId: dto.chapterId,
-				bookId: dto.bookId,
-				pageIndex: dto.pageIndex,
-				totalPages: dto.totalPages ?? 0,
-				completed: dto.completed ?? false,
+			if (!this.belongsToBook(row, bookIds)) {
+				results.push({
+					index,
+					chapterId,
+					status: 'rejected',
+					reason: 'chapter_not_found',
+				});
+				continue;
+			}
+			const outcome = await this.write(userId, row);
+			results.push({
+				index,
+				chapterId,
+				status: outcome.status,
+				progress: this.userResourcesMapper.toReadingProgressDto(
+					outcome.row,
+				),
 			});
 		}
 
-		const saved = await this.progressRepository.save(progress);
+		return results;
+	}
+
+	private findBookIds(chapterIds: string[]) {
+		return this.chapterLookup.findBookIds(chapterIds);
+	}
+
+	private belongsToBook(
+		row: SaveReadingProgressDto,
+		bookIds: Map<string, string>,
+	): boolean {
+		const bookId = bookIds.get(String(row.chapterId).toLowerCase());
+		return bookId === String(row.bookId).toLowerCase();
+	}
+
+	private async write(
+		userId: string,
+		row: SaveReadingProgressDto,
+	): Promise<WriteOutcome> {
+		const outcome = await this.progressWriter.accept(userId, row);
+		if (!outcome.written) {
+			return outcome;
+		}
 
 		// Emite evento para sincronização via WebSocket
 		this.eventEmitter.emit('reading.progress.updated', {
 			userId,
-			progress: this.userResourcesMapper.toReadingProgressDto(saved),
+			progress: this.userResourcesMapper.toReadingProgressDto(
+				outcome.row,
+			),
 		});
-
 		this.logger.debug(
-			`Progresso salvo: user=${userId}, chapter=${dto.chapterId}, page=${dto.pageIndex}`,
+			`Progresso salvo: user=${userId}, chapter=${row.chapterId}, page=${row.pageIndex}`,
 		);
-
-		return this.userResourcesMapper.toReadingProgressDto(saved);
+		return outcome;
 	}
 
 	/**
@@ -125,117 +200,68 @@ export class ReadingProgressService {
 	}
 
 	/**
-	 * Sincroniza progresso local com o servidor
-	 * Implementa estratégia de "last write wins" com detecção de conflitos
+	 * Sincroniza progresso local com o servidor: aplica as linhas enviadas e
+	 * devolve o que mudou desde o cursor do cliente
 	 */
 	async syncProgress(
 		userId: string,
 		dto: SyncReadingProgressDto,
 	): Promise<SyncResponseDto> {
-		const synced: ReadingProgressResponseDto[] = [];
-		const conflicts: SyncResponseDto['conflicts'] = [];
-		const lastSyncAt = new Date();
+		// Read before any query, so nothing written meanwhile is skipped.
+		const syncedAt = new Date();
+		const since = dto.lastSyncAt ? new Date(dto.lastSyncAt) : undefined;
+		const results = await this.pushProgress(userId, dto.progress);
 
-		if (dto.progress.length === 0) {
-			const allRemote = await this.progressRepository.find({
-				where: {
-					userId,
-					...(dto.lastSyncAt
-						? { updatedAt: MoreThan(new Date(dto.lastSyncAt)) }
-						: {}),
-				},
-				withDeleted: true,
-				order: { updatedAt: 'DESC' },
-			});
-			return {
-				synced: this.userResourcesMapper.toReadingProgressDtoList(
-					allRemote,
-				),
-				conflicts: [],
-				lastSyncAt,
-			};
-		}
-
-		// Busca todos os registros existentes de uma vez para otimizar
-		const chapterIds = dto.progress.map((p) => p.chapterId);
-		const existingRemoteProgress = await this.progressRepository.find({
-			where: { userId, chapterId: In(chapterIds) },
-			withDeleted: true,
-		});
-
-		const remoteMap = new Map(
-			existingRemoteProgress.map((p) => [p.chapterId, p]),
+		const sentChapterIds = results.flatMap((result) =>
+			result.chapterId ? [result.chapterId] : [],
 		);
-		const strategy = this.syncStrategyResolver.resolve({
-			lastSyncAt: dto.lastSyncAt ? new Date(dto.lastSyncAt) : undefined,
-		});
-
-		for (const localProgress of dto.progress) {
-			const remoteProgress = remoteMap.get(localProgress.chapterId);
-
-			if (!remoteProgress) {
-				// Não existe no servidor, salva
-				const saved = await this.saveProgress(userId, localProgress);
-				synced.push(saved);
-			} else {
-				const resolution = strategy.resolve(
-					localProgress,
-					remoteProgress,
-					{
-						lastSyncAt: dto.lastSyncAt
-							? new Date(dto.lastSyncAt)
-							: undefined,
-					},
-				);
-
-				if (resolution === 'conflict') {
-					conflicts.push({
-						local: localProgress,
-						remote: this.userResourcesMapper.toReadingProgressDto(
-							remoteProgress,
-						),
-					});
-					continue;
-				}
-
-				if (resolution === 'local') {
-					const saved = await this.saveProgress(
-						userId,
-						localProgress,
-					);
-					synced.push(saved);
-					continue;
-				}
-
-				synced.push(
-					this.userResourcesMapper.toReadingProgressDto(
-						remoteProgress,
-					),
-				);
-			}
-		}
-
-		// Busca progresso remoto que não foi enviado pelo cliente
 		const remoteOnly = await this.progressRepository.find({
 			where: {
 				userId,
-				chapterId: Not(In(chapterIds)),
-				...(dto.lastSyncAt
-					? { updatedAt: MoreThan(new Date(dto.lastSyncAt)) }
+				...(sentChapterIds.length > 0
+					? { chapterId: Not(In(sentChapterIds)) }
 					: {}),
+				...(since ? { updatedAt: MoreThanOrEqual(since) } : {}),
 			},
 			withDeleted: true,
+			order: { updatedAt: 'DESC' },
+			// After a write the cursor covers its stamp, so a lagging replica
+			// could hide older rows for good.
+			...(dto.progress.length > 0 ? { comment: PRIMARY_READ } : {}),
 		});
 
-		synced.push(
+		const synced = [
+			...results.flatMap((result) =>
+				result.status === 'accepted' && result.progress
+					? [result.progress]
+					: [],
+			),
 			...this.userResourcesMapper.toReadingProgressDtoList(remoteOnly),
+		];
+		const conflicts = results.flatMap((result) =>
+			result.status === 'conflict' && result.progress
+				? [
+						{
+							local: dto.progress[
+								result.index
+							] as SaveReadingProgressDto,
+							remote: result.progress,
+						},
+					]
+				: [],
 		);
 
 		this.logger.log(
 			`Sincronização concluída: user=${userId}, synced=${synced.length}, conflicts=${conflicts.length}`,
 		);
 
-		return { synced, conflicts, lastSyncAt };
+		return {
+			synced,
+			conflicts,
+			lastSyncAt: syncedAt,
+			results,
+			cursor: readingProgressCursor(synced, since),
+		};
 	}
 
 	/**

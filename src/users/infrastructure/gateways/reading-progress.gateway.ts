@@ -13,6 +13,7 @@ import {
 } from '@nestjs/websockets';
 import { ReadingProgressService } from '@users/application/use-cases/reading-progress.service';
 import { ReadingEvents } from '@users/domain/constants/events.constant';
+import { ReadingProgressConflictError } from '@users/domain/errors/reading-progress.errors';
 import {
 	ReadingProgressResponseDto,
 	SaveReadingProgressDto,
@@ -167,13 +168,17 @@ export class ReadingProgressGateway
 			// Confirma para o cliente que enviou
 			client.emit('progress:saved', saved);
 
-			// Propaga para outros dispositivos do mesmo usuário
-			client.to(`user:${userId}`).emit('progress:synced', saved);
-
 			this.logger.debug(
 				`Progress updated via WS: user=${userId}, chapter=${data.chapterId}, page=${data.pageIndex}`,
 			);
 		} catch (error: unknown) {
+			if (error instanceof ReadingProgressConflictError) {
+				client.emit('error', {
+					message: error.message,
+					progress: error.serverRow,
+				});
+				return;
+			}
 			const errorMessage =
 				error instanceof Error ? error.message : String(error);
 			this.logger.error(
