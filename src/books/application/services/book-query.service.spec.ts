@@ -33,8 +33,18 @@ describe('BookQueryService (Search Optimization)', () => {
 	let chapterRepository: any;
 	let coverRepository: any;
 	let userAccessPolicyService: any;
+	let sensitiveContentRepository: any;
 
 	beforeEach(async () => {
+		sensitiveContentRepository = {
+			findByNames: jest.fn().mockResolvedValue([{ id: 'sc-gore' }]),
+			findAll: jest.fn().mockResolvedValue([
+				{ id: 'sc-allowed', weight: 5 },
+				{ id: 'sc-heavy', weight: 5 },
+				{ id: 'sc-light', weight: 0 },
+			]),
+		};
+
 		meiliClient = {
 			index: jest.fn().mockReturnValue({
 				search: jest.fn().mockResolvedValue({
@@ -95,7 +105,10 @@ describe('BookQueryService (Search Optimization)', () => {
 				{ provide: I_PAGE_REPOSITORY, useValue: {} },
 				{ provide: I_TAG_REPOSITORY, useValue: {} },
 				{ provide: I_AUTHOR_REPOSITORY, useValue: {} },
-				{ provide: I_SENSITIVE_CONTENT_REPOSITORY, useValue: {} },
+				{
+					provide: I_SENSITIVE_CONTENT_REPOSITORY,
+					useValue: sensitiveContentRepository,
+				},
 				{ provide: SensitiveContentService, useValue: {} },
 				{ provide: getQueueToken('book-update-queue'), useValue: {} },
 				{ provide: getQueueToken('chapter-scraping'), useValue: {} },
@@ -120,9 +133,10 @@ describe('BookQueryService (Search Optimization)', () => {
 			'Solo',
 			expect.objectContaining({ limit: 10, offset: 0 }),
 		);
-		expect(bookRepository.findByIdsPreservingOrder).toHaveBeenCalledWith([
-			'book-1',
-		]);
+		expect(bookRepository.findByIdsPreservingOrder).toHaveBeenCalledWith(
+			['book-1'],
+			{ effectiveMaxWeightSensitiveContent: 0 },
+		);
 		expect(result.data[0].id).toBe('book-1');
 	});
 
@@ -168,6 +182,77 @@ describe('BookQueryService (Search Optimization)', () => {
 
 		expect(bookRepository.findWithFilters).toHaveBeenCalled();
 		expect(result.data[0].id).toBe('fallback-book');
+	});
+
+	describe('search filters', () => {
+		const searchOptions = (values: Partial<BookPageOptionsDto>) =>
+			Object.assign(new BookPageOptionsDto(), {
+				search: 'Solo',
+				...values,
+			});
+		const searchFilters = () =>
+			meiliClient
+				.index()
+				.search.mock.calls.map((call: any[]) => call[1].filter);
+
+		it('should resolve sensitive content names to the ids the index holds', async () => {
+			await service.getAllBooks(
+				searchOptions({ sensitiveContent: ['Gore'] }),
+				0,
+				'user-1',
+				[],
+			);
+
+			expect(searchFilters()[0]).toContain(
+				'(sensitiveContentIds = "sc-gore")',
+			);
+		});
+
+		it('should let a policy allowance through, as the list does', async () => {
+			userAccessPolicyService.evaluateListAccessContext.mockResolvedValue(
+				{
+					effectiveMaxWeightSensitiveContent: 0,
+					allowSensitiveContentIds: ['sc-allowed'],
+				},
+			);
+
+			await service.getAllBooks(searchOptions({}), 0, 'user-1', []);
+
+			expect(searchFilters()[0]).toContain(
+				'NOT (sensitiveContentIds = "sc-heavy")',
+			);
+		});
+
+		it('should answer an author search from MySQL while the index has no authorIds', async () => {
+			bookRepository.findWithFilters.mockResolvedValue([
+				[{ id: 'from-mysql', covers: [] }],
+				1,
+			]);
+
+			const result = await service.getAllBooks(
+				searchOptions({ authors: ['author-1'] }),
+				0,
+				'user-1',
+				[],
+			);
+
+			expect(searchFilters()).toEqual(['authorIds NOT EXISTS']);
+			expect(result.data[0].id).toBe('from-mysql');
+		});
+
+		it('should search by author once every document has authorIds', async () => {
+			meiliClient.index().search.mockResolvedValueOnce({ hits: [] });
+
+			await service.getAllBooks(
+				searchOptions({ authors: ['author-1'] }),
+				0,
+				'user-1',
+				[],
+			);
+
+			expect(searchFilters()[1]).toContain('(authorIds = "author-1")');
+			expect(bookRepository.findWithFilters).not.toHaveBeenCalled();
+		});
 	});
 
 	describe('classification on list items (offline filtering)', () => {
@@ -645,13 +730,10 @@ describe('BookQueryService (Search Optimization)', () => {
 				);
 				expect(
 					bookRepository.findByIdsPreservingOrder,
-				).toHaveBeenCalledWith([
-					'hit-0',
-					'hit-1',
-					'hit-2',
-					'hit-3',
-					'hit-4',
-				]);
+				).toHaveBeenCalledWith(
+					['hit-0', 'hit-1', 'hit-2', 'hit-3', 'hit-4'],
+					expect.anything(),
+				);
 				expect(result.hasNextPage).toBe(true);
 				expect(result.nextCursor).toBe(
 					encodeSearchCursor(soloSearch, 15),

@@ -39,10 +39,12 @@ export class MeilisearchIndexInitService implements OnApplicationBootstrap {
 		// Configura atributos filtráveis e pesquisáveis
 		await index.updateSettings({
 			filterableAttributes: [
+				'id',
 				'type',
 				'scrapingStatus',
 				'publication',
 				'authors',
+				'authorIds',
 				'tags',
 				'tagIds',
 				'sensitiveContentIds',
