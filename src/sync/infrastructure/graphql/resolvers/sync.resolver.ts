@@ -41,14 +41,18 @@ export class SyncResolver {
 			user,
 			{
 				lastSyncAt: input.lastSyncAt?.toISOString(),
-				readingProgress: input.readingProgress?.map((p) => ({
-					bookId: p.bookId,
-					chapterId: p.chapterId,
-					pageIndex: p.pageIndex,
-					totalPages: p.totalPages,
-					completed: p.completed,
-					baseUpdatedAt: p.baseUpdatedAt,
-				})),
+				// A null item stays null, to be rejected alone as invalid.
+				readingProgress: input.readingProgress?.map(
+					(p) =>
+						p && {
+							bookId: p.bookId,
+							chapterId: p.chapterId,
+							pageIndex: p.pageIndex,
+							totalPages: p.totalPages,
+							completed: p.completed,
+							baseUpdatedAt: p.baseUpdatedAt,
+						},
+				),
 				savedPages: input.savedPages?.map((p) => ({
 					bookId: p.bookId,
 					chapterId: p.chapterId,

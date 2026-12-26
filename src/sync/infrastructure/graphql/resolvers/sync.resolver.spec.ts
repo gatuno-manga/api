@@ -53,4 +53,11 @@ describe('SyncResolver', () => {
 		]);
 		expect(response.readingProgress).toHaveLength(1);
 	});
+
+	it('passes a null row on, so that only that row is rejected', async () => {
+		await resolver.sync(user, { readingProgress: [null as never] });
+
+		const call = useCase.execute.mock.calls.at(-1);
+		expect(call[1].readingProgress).toEqual([null]);
+	});
 });
