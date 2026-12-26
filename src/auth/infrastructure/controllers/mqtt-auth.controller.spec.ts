@@ -72,6 +72,26 @@ describe('MqttAuthController', () => {
 			expect(result).toEqual({ result: 'deny' });
 		});
 
+		it('accepts an internal service that sends the service credential', async () => {
+			const result = await controller.authenticateConnection({
+				clientid: 'service',
+				username: 'internal-system',
+				password: jwt.accessSecret,
+			});
+
+			expect(result).toEqual({ result: 'allow', is_superuser: true });
+		});
+
+		it('denies an internal service that sends another credential', async () => {
+			const result = await controller.authenticateConnection({
+				clientid: 'service',
+				username: 'internal-system',
+				password: accessToken,
+			});
+
+			expect(result).toEqual({ result: 'deny' });
+		});
+
 		it('denies the username jwt when the token is not valid', async () => {
 			const result = await controller.authenticateConnection({
 				clientid: 'client',
