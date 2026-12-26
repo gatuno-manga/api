@@ -1,5 +1,8 @@
 import { MEILI_CLIENT } from '@/infrastructure/meilisearch/meilisearch.constants';
-import { MeilisearchFilterBuilder } from '@books/application/builders/meilisearch-filter.builder';
+import {
+	MeilisearchFilterBuilder,
+	SensitiveContentLookup,
+} from '@books/application/builders/meilisearch-filter.builder';
 import { BookChaptersCursorOptionsDto } from '@books/application/dto/book-chapters-cursor-options.dto';
 import {
 	BookChapterCursorItemDto,
@@ -70,6 +73,7 @@ import {
 	NotFoundException,
 } from '@nestjs/common';
 import { Job, Queue } from 'bullmq';
+import { isUUID } from 'class-validator';
 import { Meilisearch } from 'meilisearch';
 import { ImageMetadata } from 'src/common/domain/value-objects/image-metadata.vo';
 import { ImageVariant } from 'src/common/domain/value-objects/image-variant.vo';
@@ -309,7 +313,11 @@ export class BookQueryService {
 					limit,
 					(options.page - 1) * limit,
 				);
-				const data = await this.loadSearchListItems(ids, lang);
+				const data = await this.loadSearchListItems(
+					ids,
+					accessContext,
+					lang,
+				);
 
 				const metadata = new MetadataPageDto();
 				metadata.total = total;
@@ -408,6 +416,7 @@ export class BookQueryService {
 		const hasNextPage = ids.length > limit;
 		const data = await this.loadSearchListItems(
 			ids.slice(0, limit),
+			query.accessContext,
 			query.lang,
 		);
 		const nextCursor = hasNextPage
@@ -422,7 +431,12 @@ export class BookQueryService {
 		limit: number,
 		offset: number,
 	): Promise<{ ids: string[]; total: number }> {
-		const filter = MeilisearchFilterBuilder.build(options, accessContext);
+		await this.ensureIndexHoldsAuthorIds(options);
+		const filter = MeilisearchFilterBuilder.build(
+			options,
+			accessContext,
+			await this.lookupSensitiveContent(options, accessContext),
+		);
 
 		// Determina ordenação
 		const sort: string[] = [];
@@ -448,12 +462,82 @@ export class BookQueryService {
 		};
 	}
 
+	/**
+	 * Documents indexed before `authorIds` existed never match an author filter,
+	 * so the search fails over to MySQL until the index is synced again.
+	 */
+	private async ensureIndexHoldsAuthorIds(
+		options: BookPageOptionsDto,
+	): Promise<void> {
+		if (!options.authors?.length) return;
+
+		const outdated = await this.meiliClient.index('books').search('', {
+			filter: 'authorIds NOT EXISTS',
+			limit: 1,
+			attributesToRetrieve: ['id'],
+		});
+		if (outdated.hits.length > 0) {
+			throw new Error(
+				'The books index has documents without authorIds: apply the search view migration and re-sync it',
+			);
+		}
+	}
+
+	/** The index holds sensitive content ids only: names and weights are in MySQL. */
+	private async lookupSensitiveContent(
+		options: BookPageOptionsDto,
+		accessContext: AccessContext,
+	): Promise<SensitiveContentLookup> {
+		const requested = MeilisearchFilterBuilder.requestedContent(
+			options.sensitiveContent,
+		);
+		return {
+			requestedIds: await this.resolveContentIds(requested),
+			blockedIds: await this.findBlockedContentIds(accessContext),
+		};
+	}
+
+	/** As on the list: one id among the values makes all of them ids. */
+	private async resolveContentIds(values: string[]): Promise<string[]> {
+		if (values.length === 0 || values.some((value) => isUUID(value))) {
+			return values;
+		}
+		const contents = await this.sensitiveContentRepository.findByNames(
+			values,
+			Number.MAX_SAFE_INTEGER,
+		);
+		return contents.map((content) => content.id);
+	}
+
+	private async findBlockedContentIds(
+		accessContext: AccessContext,
+	): Promise<string[] | undefined> {
+		const allowed = accessContext.allowSensitiveContentIds;
+		if (!allowed?.length) return undefined;
+
+		const contents = await this.sensitiveContentRepository.findAll(
+			Number.MAX_SAFE_INTEGER,
+		);
+		return contents
+			.filter(
+				(content) =>
+					content.weight >
+						accessContext.effectiveMaxWeightSensitiveContent &&
+					!allowed.includes(content.id),
+			)
+			.map((content) => content.id);
+	}
+
+	/** The access rules run again in MySQL, because the index can lag behind it. */
 	private async loadSearchListItems(
 		ids: string[],
+		accessContext: AccessContext,
 		lang?: string,
 	): Promise<BookListItem[]> {
-		const searchBooks =
-			await this.bookRepository.findByIdsPreservingOrder(ids);
+		const searchBooks = await this.bookRepository.findByIdsPreservingOrder(
+			ids,
+			accessContext,
+		);
 		const books = await this.bookRepository.loadListRelations(searchBooks);
 		return this.toListItems(books, lang);
 	}
