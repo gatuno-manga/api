@@ -17,7 +17,7 @@ services:
       - KAFKA_HOST=${KAFKA_HOST:-kafka}
       - KAFKA_PORT=${KAFKA_PORT:-9092}
       - NANOMQ_HOST=${NANOMQ_HOST:-emqx}
-      - NANOMQ_PORT=${NANOMQ_PORT:-1883}
+      - NANOMQ_PORT=1883
       # Session / JWT Settings (defaults in Joi schema: ACCESS=15m, REFRESH=7d, MAX_SESSIONS=0=unlimited)
       # - JWT_ACCESS_EXPIRATION=15m
       # - JWT_REFRESH_EXPIRATION=7d
