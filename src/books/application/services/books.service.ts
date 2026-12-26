@@ -20,6 +20,7 @@ import {
 	PublicationFilterStrategy,
 	SearchFilterStrategy,
 	SensitiveContentFilterStrategy,
+	SitesFilterStrategy,
 	TagsFilterStrategy,
 	TypeFilterStrategy,
 } from '@books/application/strategies';
@@ -65,6 +66,7 @@ export class BooksService {
 			new PublicationFilterStrategy(),
 			new AuthorsFilterStrategy(),
 			new SensitiveContentFilterStrategy(),
+			new SitesFilterStrategy(),
 		];
 	}
 

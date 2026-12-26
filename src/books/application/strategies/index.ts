@@ -6,5 +6,6 @@ export { IdFilterStrategy } from './id-filter.strategy';
 export { PublicationFilterStrategy } from './publication-filter.strategy';
 export { SearchFilterStrategy } from './search-filter.strategy';
 export { SensitiveContentFilterStrategy } from './sensitive-content-filter.strategy';
+export { SitesFilterStrategy } from './sites-filter.strategy';
 export { TagsFilterStrategy } from './tags-filter.strategy';
 export { TypeFilterStrategy } from './type-filter.strategy';
