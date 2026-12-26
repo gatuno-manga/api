@@ -98,6 +98,14 @@ describe('Auth MFA login API (e2e)', () => {
 			verifySetupResponse.body,
 		);
 
+		const repeatedSetupResponse = await request(app.getHttpServer())
+			.post('/api/auth/mfa/totp/setup')
+			.set('authorization', `Bearer ${accessToken}`)
+			.set('x-client-platform', 'mobile');
+		expect(repeatedSetupResponse.status).toBe(409);
+		expect(repeatedSetupResponse.body.code).toBe('MFA_ALREADY_ENABLED');
+
+		// The sign-in below still uses the original backup codes.
 		const challengedSignIn = await signInMobile(`mobile-${uuidv7()}`);
 		expect([200, 201]).toContain(challengedSignIn.status);
 		const challenge = extractPayload<MfaChallengePayload>(
