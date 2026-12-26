@@ -18,6 +18,12 @@ services:
       - KAFKA_PORT=${KAFKA_PORT:-9092}
       - NANOMQ_HOST=${NANOMQ_HOST:-emqx}
       - NANOMQ_PORT=1883
+      # Portas e TLS do broker anunciados aos clientes
+      - NANOMQ_PUBLIC_PORT=${NANOMQ_PORT:-1883}
+      - NANOMQ_TLS_PORT=${NANOMQ_TLS_PORT:-8884}
+      - NANOMQ_TLS_ENABLED=${NANOMQ_TLS_ENABLED:-false}
+      - NANOMQ_ADVERTISED_PORT=${NANOMQ_ADVERTISED_PORT:-}
+      - NANOMQ_ADVERTISED_TLS=${NANOMQ_ADVERTISED_TLS:-}
       # Session / JWT Settings (defaults in Joi schema: ACCESS=15m, REFRESH=7d, MAX_SESSIONS=0=unlimited)
       # - JWT_ACCESS_EXPIRATION=15m
       # - JWT_REFRESH_EXPIRATION=7d
