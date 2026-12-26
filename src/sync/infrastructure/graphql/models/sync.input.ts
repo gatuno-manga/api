@@ -1,6 +1,8 @@
-import { Field, ID, InputType } from '@nestjs/graphql';
+import { Field, ID, InputType, Int } from '@nestjs/graphql';
+import { MAX_PUSHED_PROGRESS_ROWS } from '@users/infrastructure/http/dto/reading-progress.dto';
 import { Type } from 'class-transformer';
 import {
+	ArrayMaxSize,
 	IsArray,
 	IsBoolean,
 	IsDate,
@@ -26,10 +28,28 @@ export class ReadingProgressInput {
 	@IsInt()
 	pageIndex: number;
 
-	@Field()
+	/** Ignored: the server stamps every row itself. */
+	@Field({ nullable: true })
+	@IsOptional()
 	@IsDate()
 	@Type(() => Date)
-	updatedAt: Date;
+	updatedAt?: Date;
+
+	@Field({ nullable: true })
+	@IsOptional()
+	@IsDate()
+	@Type(() => Date)
+	baseUpdatedAt?: Date;
+
+	@Field(() => Int, { nullable: true })
+	@IsOptional()
+	@IsInt()
+	totalPages?: number;
+
+	@Field({ nullable: true })
+	@IsOptional()
+	@IsBoolean()
+	completed?: boolean;
 }
 
 @InputType('SavedPageInput')
@@ -80,8 +100,8 @@ export class SyncInput {
 	@Field(() => [ReadingProgressInput], { nullable: 'itemsAndList' })
 	@IsOptional()
 	@IsArray()
-	@ValidateNested({ each: true })
-	@Type(() => ReadingProgressInput)
+	@ArrayMaxSize(MAX_PUSHED_PROGRESS_ROWS)
+	// Rows are validated one by one, so a bad row is rejected alone.
 	readingProgress?: ReadingProgressInput[];
 
 	@Field(() => [SavedPageInput], { nullable: 'itemsAndList' })

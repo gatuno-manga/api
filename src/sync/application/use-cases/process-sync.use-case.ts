@@ -9,6 +9,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { ModuleRef } from '@nestjs/core';
 import { ReadingProgressService } from '@users/application/use-cases/reading-progress.service';
 import { SavedPagesService } from '@users/application/use-cases/saved-pages.service';
+import { readingProgressCursor } from '@users/domain/reading-progress-cursor';
 import { SyncResponseDto } from '@users/infrastructure/http/dto/reading-progress.dto';
 
 @Injectable()
@@ -37,6 +38,8 @@ export class ProcessSyncUseCase {
 			`Iniciando sincronização unificada para o usuário: ${user.userId}`,
 		);
 
+		// Read before any query, so nothing written meanwhile is skipped.
+		const syncedAt = new Date();
 		let readingProgress: SyncResponseDto;
 		const syncedComments: ChapterCommentNode[] = [];
 
@@ -52,12 +55,18 @@ export class ProcessSyncUseCase {
 				},
 			);
 		} else {
+			const synced = await this.readingProgressService.getAllProgress(
+				user.userId,
+			);
 			readingProgress = {
-				synced: await this.readingProgressService.getAllProgress(
-					user.userId,
-				),
+				synced,
 				conflicts: [],
-				lastSyncAt: new Date(),
+				lastSyncAt: syncedAt,
+				results: [],
+				cursor: readingProgressCursor(
+					synced,
+					dto.lastSyncAt ? new Date(dto.lastSyncAt) : undefined,
+				),
 			};
 		}
 
@@ -129,7 +138,7 @@ export class ProcessSyncUseCase {
 			readingProgress,
 			savedPages,
 			comments: syncedComments,
-			syncedAt: new Date(),
+			syncedAt,
 		};
 	}
 }

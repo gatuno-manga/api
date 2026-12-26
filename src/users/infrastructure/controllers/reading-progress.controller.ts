@@ -1,8 +1,12 @@
 import {
 	Body,
+	ConflictException,
 	Controller,
 	Delete,
 	Get,
+	HttpCode,
+	HttpStatus,
+	NotFoundException,
 	Param,
 	ParseUUIDPipe,
 	Post,
@@ -10,6 +14,10 @@ import {
 	UseInterceptors,
 } from '@nestjs/common';
 import { ReadingProgressService } from '@users/application/use-cases/reading-progress.service';
+import {
+	ReadingProgressChapterNotFoundError,
+	ReadingProgressConflictError,
+} from '@users/domain/errors/reading-progress.errors';
 import {
 	BulkReadingProgressDto,
 	ReadingProgressResponseDto,
@@ -25,6 +33,21 @@ import { PermissionsGuard } from 'src/users/application/services/permissions.gua
 import { Permissions } from 'src/users/domain/decorators/permissions.decorator';
 import { PermissionsEnum } from 'src/users/domain/enums/permissions.enum';
 
+function toHttpException(error: unknown): unknown {
+	if (error instanceof ReadingProgressChapterNotFoundError) {
+		return new NotFoundException(error.message);
+	}
+	if (error instanceof ReadingProgressConflictError) {
+		return new ConflictException({
+			statusCode: HttpStatus.CONFLICT,
+			error: 'Conflict',
+			message: error.message,
+			data: error.serverRow,
+		});
+	}
+	return error;
+}
+
 @Controller('users/me/reading-progress')
 @UseGuards(JwtAuthGuard, PermissionsGuard)
 @UseInterceptors(DataEnvelopeInterceptor)
@@ -35,12 +58,17 @@ export class ReadingProgressController {
 	 * Salva o progresso de leitura de um capítulo
 	 */
 	@Post()
+	@HttpCode(HttpStatus.OK)
 	@Permissions(PermissionsEnum.READING_PROGRESS_MANAGE)
 	async saveProgress(
 		@CurrentUser() user: CurrentUserDto,
 		@Body() dto: SaveReadingProgressDto,
 	): Promise<ReadingProgressResponseDto> {
-		return this.progressService.saveProgress(user.userId, dto);
+		try {
+			return await this.progressService.saveProgress(user.userId, dto);
+		} catch (error) {
+			throw toHttpException(error);
+		}
 	}
 
 	/**
@@ -98,7 +126,7 @@ export class ReadingProgressController {
 	async deleteProgress(
 		@CurrentUser() user: CurrentUserDto,
 		@Param('chapterId', ParseUUIDPipe) chapterId: string,
-	): Promise<void> {
+	): Promise<ReadingProgressResponseDto[]> {
 		return this.progressService.deleteProgress(user.userId, chapterId);
 	}
 
@@ -110,7 +138,7 @@ export class ReadingProgressController {
 	async deleteBookProgress(
 		@CurrentUser() user: CurrentUserDto,
 		@Param('bookId', ParseUUIDPipe) bookId: string,
-	): Promise<void> {
+	): Promise<ReadingProgressResponseDto[]> {
 		return this.progressService.deleteBookProgress(user.userId, bookId);
 	}
 }

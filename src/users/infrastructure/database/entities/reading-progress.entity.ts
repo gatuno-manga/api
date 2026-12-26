@@ -46,5 +46,5 @@ export class ReadingProgress {
 	updatedAt: Date;
 
 	@DeleteDateColumn()
-	deletedAt?: Date;
+	deletedAt?: Date | null;
 }

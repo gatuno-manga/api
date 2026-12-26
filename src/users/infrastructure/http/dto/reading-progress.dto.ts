@@ -1,3 +1,4 @@
+import { ApiProperty } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import {
 	ArrayMaxSize,
@@ -33,6 +34,12 @@ export class SaveReadingProgressDto {
 	@IsBoolean()
 	@IsOptional()
 	completed?: boolean;
+
+	/** The `updatedAt` the client last received for this chapter. */
+	@IsOptional()
+	@IsDate()
+	@Type(() => Date)
+	baseUpdatedAt?: Date;
 }
 
 export class ReadingProgressResponseDto {
@@ -46,13 +53,23 @@ export class ReadingProgressResponseDto {
 	deleted: boolean;
 }
 
+export const MAX_PUSHED_PROGRESS_ROWS = 500;
+
+export class ReadingProgressResultDto {
+	index: number;
+	chapterId?: string;
+	status: 'accepted' | 'conflict' | 'rejected';
+	progress?: ReadingProgressResponseDto;
+	reason?: 'chapter_not_found' | 'invalid';
+}
+
 export class SyncReadingProgressDto {
+	/** Rows are validated one by one, see parseReadingProgressRow. */
+	@ApiProperty({ type: () => [SaveReadingProgressDto] })
 	@IsArray()
 	@ArrayMinSize(1)
-	@ArrayMaxSize(500)
-	@ValidateNested({ each: true })
-	@Type(() => SaveReadingProgressDto)
-	progress: SaveReadingProgressDto[];
+	@ArrayMaxSize(MAX_PUSHED_PROGRESS_ROWS)
+	progress: unknown[];
 
 	@IsOptional()
 	@IsDate()
@@ -75,6 +92,10 @@ export class SyncResponseDto {
 	@IsDate()
 	@Type(() => Date)
 	lastSyncAt: Date;
+
+	results: ReadingProgressResultDto[];
+
+	cursor: Date | null;
 }
 
 export class BulkReadingProgressDto {

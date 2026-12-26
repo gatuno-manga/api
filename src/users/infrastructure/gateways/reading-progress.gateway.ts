@@ -13,6 +13,7 @@ import {
 } from '@nestjs/websockets';
 import { ReadingProgressService } from '@users/application/use-cases/reading-progress.service';
 import { ReadingEvents } from '@users/domain/constants/events.constant';
+import { ReadingProgressConflictError } from '@users/domain/errors/reading-progress.errors';
 import {
 	ReadingProgressResponseDto,
 	SaveReadingProgressDto,
@@ -27,11 +28,13 @@ interface ProgressUpdatePayload {
 interface ProgressDeletePayload {
 	userId: string;
 	chapterId: string;
+	updatedAt: Date;
 }
 
 interface BookProgressDeletePayload {
 	userId: string;
 	bookId: string;
+	updatedAt: Date;
 }
 
 interface WsUser {
@@ -167,13 +170,17 @@ export class ReadingProgressGateway
 			// Confirma para o cliente que enviou
 			client.emit('progress:saved', saved);
 
-			// Propaga para outros dispositivos do mesmo usuário
-			client.to(`user:${userId}`).emit('progress:synced', saved);
-
 			this.logger.debug(
 				`Progress updated via WS: user=${userId}, chapter=${data.chapterId}, page=${data.pageIndex}`,
 			);
 		} catch (error: unknown) {
+			if (error instanceof ReadingProgressConflictError) {
+				client.emit('error', {
+					message: error.message,
+					progress: error.serverRow,
+				});
+				return;
+			}
 			const errorMessage =
 				error instanceof Error ? error.message : String(error);
 			this.logger.error(
@@ -305,9 +312,10 @@ export class ReadingProgressGateway
 	@OnEvent(ReadingEvents.DELETED)
 	handleProgressDeletedEvent(payload: ProgressDeletePayload) {
 		try {
-			this.server
-				.to(`user:${payload.userId}`)
-				.emit('progress:deleted', { chapterId: payload.chapterId });
+			this.server.to(`user:${payload.userId}`).emit('progress:deleted', {
+				chapterId: payload.chapterId,
+				updatedAt: payload.updatedAt,
+			});
 		} catch (error: unknown) {
 			const errorMessage =
 				error instanceof Error ? error.message : String(error);
@@ -325,7 +333,10 @@ export class ReadingProgressGateway
 		try {
 			this.server
 				.to(`user:${payload.userId}`)
-				.emit('progress:book:deleted', { bookId: payload.bookId });
+				.emit('progress:book:deleted', {
+					bookId: payload.bookId,
+					updatedAt: payload.updatedAt,
+				});
 		} catch (error: unknown) {
 			const errorMessage =
 				error instanceof Error ? error.message : String(error);
