@@ -44,6 +44,11 @@ import {
 	encodeSearchCursor,
 	resolveBookListRequest,
 } from '@books/application/utils/book-list-cursor';
+import {
+	decodeChapterCursor,
+	encodeChapterCursor,
+	resolveChapterListRequest,
+} from '@books/application/utils/chapter-list-cursor';
 import { resolveLocalizedField } from '@books/application/utils/localization.utils';
 import { AlternativeTitle } from '@books/domain/entities/alternative-title';
 import { AuthorBiography } from '@books/domain/entities/author-biography';
@@ -546,32 +551,22 @@ export class BookQueryService {
 			userid,
 		);
 
-		let cursorIndex: number | null = null;
-		if (options.cursor) {
-			try {
-				const decoded = Buffer.from(options.cursor, 'base64').toString(
-					'utf-8',
-				);
-				cursorIndex = Number(decoded);
-				if (Number.isNaN(cursorIndex)) cursorIndex = null;
-			} catch (_e) {
-				cursorIndex = null;
-			}
-		}
+		const listRequest = resolveChapterListRequest(options);
+		const after = decodeChapterCursor(options.cursor, listRequest);
+		const limit = options.limit || 200;
 
 		const rawChapters =
 			(await this.chapterRepository.findChaptersByBookIdWithCursor(
 				id,
 				{
-					limit: options.limit,
-					order: options.order,
-					cursorIndex,
+					limit: limit + 1,
+					order: listRequest.order,
+					after,
 					languageCode: options.languageCode,
 				},
 				userid,
 			)) as RawChapterItem[];
 
-		const limit = options.limit || 200;
 		const hasNextPage = rawChapters.length > limit;
 		const data = hasNextPage ? rawChapters.slice(0, limit) : rawChapters;
 
@@ -598,9 +593,7 @@ export class BookQueryService {
 		let nextCursor: string | null = null;
 		if (hasNextPage && mappedData.length > 0) {
 			const lastItem = mappedData[mappedData.length - 1];
-			nextCursor = Buffer.from(lastItem.index.toString()).toString(
-				'base64',
-			);
+			nextCursor = encodeChapterCursor(listRequest, lastItem);
 		}
 
 		const availableLanguages =

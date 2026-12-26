@@ -29,9 +29,17 @@ export type PaginationOptions = {
 	page?: number;
 };
 
+/** Sort key of one row of the chapter list. */
+export type ChapterPosition = {
+	index: number;
+	languageCode: string;
+	id: string;
+};
+
 export type ChapterQueryOptions = PaginationOptions & {
 	order?: 'ASC' | 'DESC';
-	cursorIndex?: number | null;
+	/** Keyset position the page starts after. */
+	after?: ChapterPosition | null;
 	languageCode?: string;
 };
 

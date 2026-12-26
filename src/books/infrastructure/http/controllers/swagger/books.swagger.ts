@@ -187,8 +187,8 @@ export function ApiDocsGetBookChapters() {
 		ApiQuery({
 			name: 'cursor',
 			required: false,
-			description: 'Cursor em base64 retornado na página anterior',
-			example: 'MTAwLjA=',
+			description:
+				'`nextCursor` da página anterior. Vale apenas para o mesmo `order` e `languageCode`.',
 		}),
 		ApiQuery({
 			name: 'limit',
@@ -200,6 +200,11 @@ export function ApiDocsGetBookChapters() {
 			status: 200,
 			description: 'Capitulos retornados com sucesso',
 			type: BookChaptersCursorPageDto,
+		}),
+		ApiResponse({
+			status: 400,
+			description:
+				'Cursor inválido, ou emitido para outro `order` ou `languageCode`',
 		}),
 		ApiResponse(COMMON_RESPONSES.NOT_FOUND),
 		ApiResponse(COMMON_RESPONSES.TOO_MANY_REQUESTS),
