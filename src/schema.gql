@@ -399,17 +399,35 @@ type Query {
 }
 
 input ReadingProgressInput {
+	baseUpdatedAt: DateTime
 	bookId: ID!
 	chapterId: ID!
+	completed: Boolean
 	pageIndex: Float!
-	updatedAt: DateTime!
+	totalPages: Int
+	updatedAt: DateTime
 }
 
 type ReadingProgressModel {
 	bookId: ID!
 	chapterId: ID!
+	completed: Boolean!
+	deleted: Boolean!
 	pageIndex: Float!
+	totalPages: Int!
 	updatedAt: DateTime!
+}
+
+type ReadingProgressResult {
+	chapterId: ID
+	index: Int!
+	progress: ReadingProgressModel
+
+	"""chapter_not_found or invalid"""
+	reason: String
+
+	"""accepted, conflict or rejected"""
+	status: String!
 }
 
 type Role {
@@ -440,6 +458,8 @@ input SyncInput {
 type SyncResult {
 	comments: [ChapterComment!]!
 	readingProgress: [ReadingProgressModel!]!
+	readingProgressCursor: DateTime
+	readingProgressResults: [ReadingProgressResult!]!
 	savedPagesIds: [ID!]!
 	syncedAt: DateTime!
 }
