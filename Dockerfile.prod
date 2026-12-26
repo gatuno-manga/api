@@ -11,7 +11,7 @@ ENV NODE_ENV=production
 FROM base AS version
 ARG APP_VERSION=""
 RUN --mount=type=bind,target=/context \
-    node /context/scripts/build/write-version.js /context /usr/src/app/VERSION
+    node /context/scripts/version/write-version.js /context /usr/src/app/VERSION
 
 # ─── Estágio de dependências (cache isolado do npm ci) ────────────────────────
 FROM base AS deps

@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { UNKNOWN_API_VERSION, resolveApiVersion } from './api-version';
 
-const WRITER = resolve(__dirname, '../../../scripts/build/write-version.js');
+const WRITER = resolve(__dirname, '../../../scripts/version/write-version.js');
 const HEAD_SHA = 'a'.repeat(40);
 const OLD_SHA = 'b'.repeat(40);
 
