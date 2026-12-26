@@ -11,6 +11,7 @@ console.log(`Tentando conectar ao broker MQTT em ${brokerUrl}...`);
 const client = mqtt.connect(brokerUrl, {
 	clientId: `test_client_${Math.random().toString(16).substring(2, 8)}`,
 	username: 'internal-system',
+	password: process.env.JWT_ACCESS_SECRET,
 	clean: true,
 	connectTimeout: 4000,
 	reconnectPeriod: 1000,
