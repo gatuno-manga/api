@@ -320,6 +320,28 @@ export class AppConfigService {
 		};
 	}
 
+	/** Porta e TLS do broker anunciados aos clientes; porta 0 não anuncia nada. */
+	get advertisedBroker(): { port: number; tls: boolean } | undefined {
+		const tls =
+			this.optional<boolean>('NANOMQ_ADVERTISED_TLS') ??
+			this.optional<boolean>('NANOMQ_TLS_ENABLED') ??
+			false;
+		const port =
+			this.optional<number>('NANOMQ_ADVERTISED_PORT') ??
+			(tls
+				? (this.optional<number>('NANOMQ_TLS_PORT') ?? 8884)
+				: (this.optional<number>('NANOMQ_PUBLIC_PORT') ??
+					this.nanomq.port));
+
+		return port === 0 ? undefined : { port, tls };
+	}
+
+	// O Compose repassa uma variável não definida como texto vazio.
+	private optional<T>(key: string): T | undefined {
+		const value = this.config.get<T | ''>(key);
+		return value === '' ? undefined : value;
+	}
+
 	get android() {
 		const appsJson = this.config.get<string>('ANDROID_APPS');
 		if (appsJson) {

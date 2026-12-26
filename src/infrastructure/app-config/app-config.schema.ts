@@ -151,6 +151,24 @@ export const validationSchema = Joi.object({
 		.max(65535)
 		.default(8083)
 		.description('NanoMQ MQTT over WebSocket port'),
+	NANOMQ_PUBLIC_PORT: Joi.number()
+		.port()
+		.empty('')
+		.description('Public plain MQTT port, when NANOMQ_PORT is internal'),
+	NANOMQ_TLS_PORT: Joi.number()
+		.port()
+		.empty('')
+		.description('Public MQTT over TLS port'),
+	NANOMQ_TLS_ENABLED: Joi.boolean()
+		.empty('')
+		.description('Whether the broker serves MQTT over TLS'),
+	NANOMQ_ADVERTISED_PORT: Joi.number()
+		.port()
+		.empty('')
+		.description('Broker port told to clients; 0 advertises no broker'),
+	NANOMQ_ADVERTISED_TLS: Joi.boolean()
+		.empty('')
+		.description('TLS flag told to clients'),
 	ANDROID_PACKAGE_NAME: Joi.string()
 		.default('com.gatuno.app')
 		.description('Android application package name'),
