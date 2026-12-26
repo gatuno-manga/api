@@ -20,6 +20,8 @@ describe('Reading progress stamp (e2e)', () => {
 	const bookId = uuidv7();
 	const chapterIds = Array.from({ length: 4 }, () => uuidv7());
 	const [growId, pullId, raceId, deleteId] = chapterIds;
+	const deletedBookId = uuidv7();
+	const orphanId = uuidv7();
 
 	const server = () => app.getHttpServer();
 	const auth = (req: request.Test) =>
@@ -103,6 +105,19 @@ describe('Reading progress stamp (e2e)', () => {
 				book: { id: bookId },
 			})),
 		);
+		// Deleting a book only soft-deletes it: its chapter stays behind.
+		await dataSource
+			.getRepository(Book)
+			.save({ id: deletedBookId, title: `E2E deleted ${deletedBookId}` });
+		await dataSource.getRepository(Chapter).save({
+			id: orphanId,
+			index: 1,
+			languageCode: 'en',
+			contentType: ContentType.TEXT,
+			content: 'text',
+			book: { id: deletedBookId },
+		});
+		await dataSource.getRepository(Book).softDelete(deletedBookId);
 	});
 
 	afterAll(async () => {
@@ -113,8 +128,12 @@ describe('Reading progress stamp (e2e)', () => {
 					?.query('DELETE FROM users WHERE id = ?', [userId])
 					.catch(() => undefined);
 			}
-			await dataSource?.getRepository(Chapter).delete(chapterIds);
-			await dataSource?.getRepository(Book).delete(bookId);
+			await dataSource
+				?.getRepository(Chapter)
+				.delete([...chapterIds, orphanId]);
+			await dataSource
+				?.getRepository(Book)
+				.delete([bookId, deletedBookId]);
 		} finally {
 			await app?.close();
 		}
@@ -194,5 +213,34 @@ describe('Reading progress stamp (e2e)', () => {
 		expect(
 			all.body.data.map((row: { chapterId: string }) => row.chapterId),
 		).toContain(deleteId);
+	});
+
+	it('rejects only the row of a deleted book, and 404s its single save', async () => {
+		const orphan = {
+			chapterId: orphanId,
+			bookId: deletedBookId,
+			pageIndex: 1,
+		};
+
+		const single = await auth(
+			request(server()).post('/api/users/me/reading-progress'),
+		).send(orphan);
+		const mixed = await auth(request(server()).post('/api/sync/push')).send(
+			{
+				readingProgress: [
+					orphan,
+					{ ...orphan, chapterId: raceId, bookId },
+				],
+			},
+		);
+
+		expect(single.status).toBe(404);
+		expect(mixed.status).toBe(201);
+		const [rejected, other] = body(mixed).results.readingProgress;
+		expect(rejected).toMatchObject({
+			status: 'rejected',
+			reason: 'chapter_not_found',
+		});
+		expect(other.status).not.toBe('rejected');
 	});
 });

@@ -22,11 +22,11 @@ export class TypeOrmChapterLookupAdapter implements IChapterLookup {
 			select: { id: true, book: { id: true } },
 		});
 
+		// The join skips a soft-deleted book, whose chapters stay behind (#123).
 		return new Map(
-			chapters.map((chapter) => [
-				chapter.id.toLowerCase(),
-				chapter.book.id.toLowerCase(),
-			]),
+			chapters.flatMap(({ id, book }) =>
+				book ? [[id.toLowerCase(), book.id.toLowerCase()]] : [],
+			),
 		);
 	}
 }
