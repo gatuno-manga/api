@@ -126,7 +126,7 @@ export class ReadingProgressController {
 	async deleteProgress(
 		@CurrentUser() user: CurrentUserDto,
 		@Param('chapterId', ParseUUIDPipe) chapterId: string,
-	): Promise<void> {
+	): Promise<ReadingProgressResponseDto[]> {
 		return this.progressService.deleteProgress(user.userId, chapterId);
 	}
 
@@ -138,7 +138,7 @@ export class ReadingProgressController {
 	async deleteBookProgress(
 		@CurrentUser() user: CurrentUserDto,
 		@Param('bookId', ParseUUIDPipe) bookId: string,
-	): Promise<void> {
+	): Promise<ReadingProgressResponseDto[]> {
 		return this.progressService.deleteBookProgress(user.userId, bookId);
 	}
 }

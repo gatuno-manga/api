@@ -374,4 +374,66 @@ describe('ReadingProgressService', () => {
 			]);
 		});
 	});
+
+	describe('delete', () => {
+		const execute = jest.fn();
+		const query = {
+			update: jest.fn().mockReturnThis(),
+			set: jest.fn().mockReturnThis(),
+			where: jest.fn().mockReturnThis(),
+			setParameter: jest.fn().mockReturnThis(),
+			execute,
+		};
+
+		beforeEach(() => {
+			manager.createQueryBuilder.mockReturnValue(query);
+		});
+
+		it('stamps all rows of a book alike, above every previous stamp', async () => {
+			manager.find
+				.mockResolvedValueOnce([
+					storedRow(),
+					storedRow({ id: 'row-2', updatedAt: nextStamp }),
+				])
+				.mockResolvedValue([storedRow({ deletedAt: nextStamp })]);
+
+			await service.deleteBookProgress(userId, bookId);
+
+			const values = query.set.mock.calls[0][0];
+			expect(values.updatedAt()).toBe(values.deletedAt());
+			expect(query.setParameter).toHaveBeenCalledWith(
+				'floor',
+				new Date(nextStamp.getTime() + 1),
+			);
+		});
+
+		it('emits the delete with the stamp of the deleted rows', async () => {
+			manager.find
+				.mockResolvedValueOnce([storedRow()])
+				.mockResolvedValue([
+					storedRow({ updatedAt: nextStamp, deletedAt: nextStamp }),
+				]);
+
+			const rows = await service.deleteProgress(userId, chapterId);
+
+			expect(rows).toEqual([
+				expect.objectContaining({
+					updatedAt: nextStamp,
+					deleted: true,
+				}),
+			]);
+			expect(eventEmitter.emit).toHaveBeenCalledWith(
+				'reading.progress.deleted',
+				{ userId, chapterId, updatedAt: nextStamp },
+			);
+		});
+
+		it('emits nothing when no live row matches', async () => {
+			manager.find.mockResolvedValue([]);
+
+			await service.deleteProgress(userId, chapterId);
+
+			expect(eventEmitter.emit).not.toHaveBeenCalled();
+		});
+	});
 });

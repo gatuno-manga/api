@@ -267,32 +267,49 @@ export class ReadingProgressService {
 	/**
 	 * Remove progresso de um capítulo
 	 */
-	async deleteProgress(userId: string, chapterId: string): Promise<void> {
-		await this.progressRepository.softDelete({ userId, chapterId });
-
-		this.eventEmitter.emit('reading.progress.deleted', {
+	async deleteProgress(
+		userId: string,
+		chapterId: string,
+	): Promise<ReadingProgressResponseDto[]> {
+		const rows = await this.progressWriter.softDelete({
 			userId,
 			chapterId,
 		});
+		const [deleted] = rows;
+		if (deleted) {
+			this.eventEmitter.emit('reading.progress.deleted', {
+				userId,
+				chapterId,
+				updatedAt: deleted.updatedAt,
+			});
+			this.logger.debug(
+				`Progresso removido: user=${userId}, chapter=${chapterId}`,
+			);
+		}
 
-		this.logger.debug(
-			`Progresso removido: user=${userId}, chapter=${chapterId}`,
-		);
+		return this.userResourcesMapper.toReadingProgressDtoList(rows);
 	}
 
 	/**
 	 * Remove todo progresso de um livro
 	 */
-	async deleteBookProgress(userId: string, bookId: string): Promise<void> {
-		await this.progressRepository.softDelete({ userId, bookId });
+	async deleteBookProgress(
+		userId: string,
+		bookId: string,
+	): Promise<ReadingProgressResponseDto[]> {
+		const rows = await this.progressWriter.softDelete({ userId, bookId });
+		const [deleted] = rows;
+		if (deleted) {
+			this.eventEmitter.emit('reading.progress.book.deleted', {
+				userId,
+				bookId,
+				updatedAt: deleted.updatedAt,
+			});
+			this.logger.debug(
+				`Progresso do livro removido: user=${userId}, book=${bookId}`,
+			);
+		}
 
-		this.eventEmitter.emit('reading.progress.book.deleted', {
-			userId,
-			bookId,
-		});
-
-		this.logger.debug(
-			`Progresso do livro removido: user=${userId}, book=${bookId}`,
-		);
+		return this.userResourcesMapper.toReadingProgressDtoList(rows);
 	}
 }

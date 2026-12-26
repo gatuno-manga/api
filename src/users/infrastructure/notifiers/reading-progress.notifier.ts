@@ -13,11 +13,13 @@ interface ProgressUpdatePayload {
 interface ProgressDeletePayload {
 	userId: string;
 	chapterId: string;
+	updatedAt: Date;
 }
 
 interface BookProgressDeletePayload {
 	userId: string;
 	bookId: string;
+	updatedAt: Date;
 }
 
 @Injectable()
@@ -59,7 +61,10 @@ export class ReadingProgressNotifier {
 		this.publish(
 			MqttTopics.USERS.READING_PROGRESS(payload.userId),
 			'progress:deleted',
-			{ chapterId: payload.chapterId },
+			{
+				chapterId: payload.chapterId,
+				updatedAt: payload.updatedAt,
+			},
 		);
 	}
 
@@ -71,7 +76,10 @@ export class ReadingProgressNotifier {
 		this.publish(
 			MqttTopics.USERS.READING_PROGRESS(payload.userId),
 			'progress:book:deleted',
-			{ bookId: payload.bookId },
+			{
+				bookId: payload.bookId,
+				updatedAt: payload.updatedAt,
+			},
 		);
 	}
 }

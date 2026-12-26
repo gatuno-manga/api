@@ -12,6 +12,9 @@ const INSERT_STAMP = 'CURRENT_TIMESTAMP(3)';
 const NEXT_STAMP =
 	'GREATEST(CURRENT_TIMESTAMP(3), updatedAt + INTERVAL 1000 MICROSECOND)';
 
+/** One value for every row of a statement, above all their previous stamps. */
+const SHARED_STAMP = 'GREATEST(CURRENT_TIMESTAMP(3), :floor)';
+
 export interface WriteOutcome {
 	status: 'accepted' | 'conflict';
 	row: ReadingProgress;
@@ -56,6 +59,45 @@ export class ReadingProgressWriter {
 		}
 
 		return this.replace(stored, base, content);
+	}
+
+	/**
+	 * Soft-deletes the live rows that match, all with one stamp, and returns
+	 * them.
+	 */
+	softDelete(
+		where: Pick<ReadingProgress, 'userId'> &
+			Partial<Pick<ReadingProgress, 'chapterId' | 'bookId'>>,
+	): Promise<ReadingProgress[]> {
+		return this.repository.manager.transaction(async (manager) => {
+			const rows = await manager.find(ReadingProgress, {
+				where,
+				lock: { mode: 'pessimistic_write' },
+			});
+			if (rows.length === 0) {
+				return [];
+			}
+
+			const ids = rows.map((row) => row.id);
+			const newest = Math.max(
+				...rows.map((row) => row.updatedAt.getTime()),
+			);
+			await manager
+				.createQueryBuilder()
+				.update(ReadingProgress)
+				.set({
+					deletedAt: () => SHARED_STAMP,
+					updatedAt: () => SHARED_STAMP,
+				})
+				.where({ id: In(ids) })
+				.setParameter('floor', new Date(newest + 1))
+				.execute();
+
+			return manager.find(ReadingProgress, {
+				where: { id: In(ids) },
+				withDeleted: true,
+			});
+		});
 	}
 
 	private readStored(

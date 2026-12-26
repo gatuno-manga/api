@@ -28,11 +28,13 @@ interface ProgressUpdatePayload {
 interface ProgressDeletePayload {
 	userId: string;
 	chapterId: string;
+	updatedAt: Date;
 }
 
 interface BookProgressDeletePayload {
 	userId: string;
 	bookId: string;
+	updatedAt: Date;
 }
 
 interface WsUser {
@@ -310,9 +312,10 @@ export class ReadingProgressGateway
 	@OnEvent(ReadingEvents.DELETED)
 	handleProgressDeletedEvent(payload: ProgressDeletePayload) {
 		try {
-			this.server
-				.to(`user:${payload.userId}`)
-				.emit('progress:deleted', { chapterId: payload.chapterId });
+			this.server.to(`user:${payload.userId}`).emit('progress:deleted', {
+				chapterId: payload.chapterId,
+				updatedAt: payload.updatedAt,
+			});
 		} catch (error: unknown) {
 			const errorMessage =
 				error instanceof Error ? error.message : String(error);
@@ -330,7 +333,10 @@ export class ReadingProgressGateway
 		try {
 			this.server
 				.to(`user:${payload.userId}`)
-				.emit('progress:book:deleted', { bookId: payload.bookId });
+				.emit('progress:book:deleted', {
+					bookId: payload.bookId,
+					updatedAt: payload.updatedAt,
+				});
 		} catch (error: unknown) {
 			const errorMessage =
 				error instanceof Error ? error.message : String(error);
