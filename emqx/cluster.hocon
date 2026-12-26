@@ -54,7 +54,9 @@ authorization {
       body {
         clientid = "${clientid}"
         username = "${username}"
-        password = "${password}"
+        # Id do usuário devolvido pela API no connect. Não inclua "${password}" aqui:
+        # o EMQX não o permite na ACL e, na 5.8.0, deixa de preencher este campo.
+        userId = "${client_attrs.userId}"
         access = "${action}"
         topic = "${topic}"
       }
