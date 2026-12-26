@@ -141,7 +141,21 @@ export function ApiDocsGetMfaStatus() {
 }
 
 export function ApiDocsBeginTotpSetup() {
-	return applyDecorators(ApiBearerAuth(SWAGGER_AUTH_SCHEME));
+	return applyDecorators(
+		ApiBearerAuth(SWAGGER_AUTH_SCHEME),
+		ApiOperation({
+			summary: 'Start TOTP set-up',
+			description:
+				'Issue a new TOTP secret, to be confirmed on verify-setup. While two-factor authentication is enabled, disable it first.',
+		}),
+		ApiResponse({ status: 201, description: 'Secret and otpauth URI' }),
+		ApiResponse({
+			status: 409,
+			description:
+				'Two-factor authentication is already enabled (`code: MFA_ALREADY_ENABLED`)',
+		}),
+		ApiResponse({ status: 429, description: 'Too many requests' }),
+	);
 }
 
 export function ApiDocsVerifyTotpSetup() {
