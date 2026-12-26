@@ -56,10 +56,10 @@ export class AppConfigService {
 	get jwt(): JwtConfig {
 		return new JwtConfig(
 			this.config.get<string>('JWT_ACCESS_SECRET') || 'default_secret',
-			this.config.get<string>('JWT_ACCESS_EXPIRATION') || '15m',
+			this.config.get<ms.StringValue>('JWT_ACCESS_EXPIRATION') || '15m',
 			this.config.get<string>('JWT_REFRESH_SECRET') ||
 				'default_refresh_secret',
-			this.config.get<string>('JWT_REFRESH_EXPIRATION') || '7d',
+			this.config.get<ms.StringValue>('JWT_REFRESH_EXPIRATION') || '7d',
 			this.config.get<string>('JWT_ISSUER') || 'gatuno-auth',
 			this.config.get<string>('JWT_AUDIENCE') || 'gatuno-api',
 		);
@@ -73,7 +73,7 @@ export class AppConfigService {
 			this.config.get<string>('MFA_ENCRYPTION_SECRET') ||
 				this.jwt.refreshSecret,
 			this.config.get<boolean>('MFA_STEP_UP_ENABLED') ?? true,
-			this.config.get<string>('MFA_CHALLENGE_EXPIRATION') || '5m',
+			this.config.get<ms.StringValue>('MFA_CHALLENGE_EXPIRATION') || '5m',
 			this.config.get<string>('AUTH_API_KEY_DEFAULT_EXPIRATION') || '1h',
 			this.config.get<string>('AUTH_API_KEY_MAX_EXPIRATION') || '30d',
 		);
