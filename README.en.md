@@ -112,7 +112,7 @@ We live in an era where access to digital information is essential, yet volatile
 Since version v1.19.0, the Compose EMQX also serves MQTT over TLS, on host port 8884. This is the minimum version for live sync of the v1.0.0 app on https servers. The MQTT port without TLS (`NANOMQ_PORT`) stays the same, for the v0.x apps.
 
 1. Put the certificate with its full chain (`fullchain.pem`) and the key (`privkey.pem`) in `emqx/certs`, or in the folder set in `NANOMQ_TLS_CERT_DIR`. The certificate must be valid for the same host as the API, and EMQX runs as uid 1000, which must be able to read both files.
-2. Set `NANOMQ_TLS_ENABLED=true` in `.env`, open the port in the firewall and recreate the broker with `docker compose up -d emqx`, using the same `-f` files as the installation.
+2. Set `NANOMQ_TLS_ENABLED=true` in `.env`, open the port in the firewall and recreate the broker and the API, which tells clients the port and the TLS flag, with `docker compose up -d emqx api`, using the same `-f` files as the installation.
 
 With Let's Encrypt, copy the files instead of pointing to `/etc/letsencrypt/live`, which only holds links to files that only root can read. A certbot deploy hook can do it on every renewal:
 
@@ -187,6 +187,9 @@ EMQX starts using the renewed certificate in about 2 minutes, without a restart.
 | `NANOMQ_TLS_PORT` | Host port for MQTT over TLS. Compose publishes it even while TLS is off. | `8884` |
 | `NANOMQ_TLS_CERT_DIR` | Host folder with `fullchain.pem` and `privkey.pem`. | `./emqx/certs` |
 | `NANOMQ_WS_PORT` | MQTT over WebSocket port. | `8083` |
+| `NANOMQ_PUBLIC_PORT` | MQTT port without TLS told to clients. Compose fills it from `NANOMQ_PORT`. | `NANOMQ_PORT` |
+| `NANOMQ_ADVERTISED_PORT` | Overrides the port told to clients (proxy or external broker). `0` advertises no broker. | — |
+| `NANOMQ_ADVERTISED_TLS` | Overrides whether the advertised port uses TLS. | `NANOMQ_TLS_ENABLED` |
 | `VAPID_PUBLIC_KEY` | VAPID public key for Web Push (`npx web-push generate-vapid-keys`). | - |
 | `VAPID_PRIVATE_KEY` | VAPID private key for Web Push. | - |
 | `VAPID_SUBJECT` | VAPID contact, such as `mailto:admin@example.com`. | - |
