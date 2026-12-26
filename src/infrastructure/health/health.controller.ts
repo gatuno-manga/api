@@ -13,6 +13,7 @@ import {
 	TypeOrmHealthIndicator,
 } from '@nestjs/terminus';
 import { Redis } from 'ioredis';
+import { resolveApiVersion } from './api-version';
 import {
 	ApiDocsCheck,
 	ApiDocsLiveness,
@@ -23,6 +24,8 @@ import {
 @ApiTags('Health')
 @Controller('health')
 export class HealthController {
+	private readonly apiVersion = resolveApiVersion();
+
 	constructor(
 		private health: HealthCheckService,
 		private db: TypeOrmHealthIndicator,
@@ -105,12 +108,15 @@ export class HealthController {
 	}
 
 	@Get('liveness')
-	@HealthCheck()
+	// ApiDocsLiveness documents the answer itself: the schema of terminus
+	// would replace it and has no `version`.
+	@HealthCheck({ noCache: true, swaggerDocumentation: false })
 	@ApiDocsLiveness()
-	liveness() {
-		return this.health.check([
+	async liveness() {
+		const health = await this.health.check([
 			() => Promise.resolve({ liveness: { status: 'up' } }),
 		]);
+		return { ...health, version: this.apiVersion };
 	}
 
 	@Get('readiness')
