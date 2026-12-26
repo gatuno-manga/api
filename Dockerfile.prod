@@ -6,6 +6,13 @@ FROM node:${NODE_VERSION}-bookworm-slim AS base
 WORKDIR /usr/src/app
 ENV NODE_ENV=production
 
+# ─── Estágio de versão (não vai para a imagem final) ─────────────────────────
+# O bind mount lê o contexto sem gravá-lo em nenhuma camada.
+FROM base AS version
+ARG APP_VERSION=""
+RUN --mount=type=bind,target=/context \
+    node /context/scripts/build/write-version.js /context /usr/src/app/VERSION
+
 # ─── Estágio de dependências (cache isolado do npm ci) ────────────────────────
 FROM base AS deps
 # Ferramentas nativas para módulos como sharp e bcrypt
@@ -49,6 +56,7 @@ USER nonroot
 COPY --from=builder --chown=nonroot:nonroot /usr/src/app/node_modules ./node_modules
 COPY --from=builder --chown=nonroot:nonroot /usr/src/app/package.json ./package.json
 COPY --from=builder --chown=nonroot:nonroot /usr/src/app/dist ./dist
+COPY --from=version --chown=nonroot:nonroot /usr/src/app/VERSION ./VERSION
 
 CMD ["/usr/local/bin/node", "--max-old-space-size=3072", "dist/main.js"]
 

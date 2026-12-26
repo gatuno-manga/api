@@ -207,6 +207,7 @@ EMQX starts using the renewed certificate in about 2 minutes, without a restart.
 | `HEALTH_HEAP_LIMIT_MB` | Heap limit, in MB, for the health check. | `300` |
 | `HEALTH_RSS_LIMIT_MB` | RSS limit, in MB, for the health check. | `500` |
 | `HEALTH_DISK_THRESHOLD_PERCENT` | Disk usage fraction that fails the storage health check. | `0.7` |
+| `APP_VERSION` | Version reported by `/api/health/liveness`. CI images already carry it; a `Dockerfile.prod` build uses the newest `v*` tag of the clone; otherwise `0.0.0-dev`. | - |
 
 # 🤝 Contributors
 
