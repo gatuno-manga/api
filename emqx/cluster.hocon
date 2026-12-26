@@ -18,6 +18,18 @@ listeners.ws.default {
   max_connections = 102400
 }
 
+# MQTT sobre TLS. Desligado por padrão: o Compose liga com NANOMQ_TLS_ENABLED=true.
+# Os arquivos vêm da pasta NANOMQ_TLS_CERT_DIR, montada em /opt/emqx/gatuno-certs.
+listeners.ssl.default {
+  enable = false
+  bind = "0.0.0.0:8883"
+  max_connections = 102400
+  ssl_options {
+    certfile = "/opt/emqx/gatuno-certs/fullchain.pem"
+    keyfile = "/opt/emqx/gatuno-certs/privkey.pem"
+  }
+}
+
 # 3. Autenticação (AuthN) - Verifica a Conexão (Login)
 authentication = [
   {

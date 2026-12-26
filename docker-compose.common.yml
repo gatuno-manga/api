@@ -71,10 +71,12 @@ services:
     dns_search: "."
     environment:
       - EMQX_NODE__NAME=emqx@127.0.0.1
+      - EMQX_LISTENERS__SSL__DEFAULT__ENABLE=${NANOMQ_TLS_ENABLED:-false}
     restart: on-failure:3
     deploy:
     ports:
       - "${NANOMQ_PORT:-1883}:1883"
+      - "${NANOMQ_TLS_PORT:-8884}:8883"
       - "${NANOMQ_WS_PORT:-8083}:8083"
       - "18083:18083"
     healthcheck:
@@ -84,6 +86,7 @@ services:
       retries: 5
     volumes:
       - ./emqx/cluster.hocon:/opt/emqx/data/configs/cluster.hocon:ro
+      - ${NANOMQ_TLS_CERT_DIR:-./emqx/certs}:/opt/emqx/gatuno-certs:ro
     networks:
       - gatuno-net
 
