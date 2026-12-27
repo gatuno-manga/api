@@ -8,7 +8,7 @@ import { StorageBucket } from '@common/enum/storage-bucket.enum';
 import { CACHE_MANAGER } from '@nestjs/cache-manager';
 import { Test, TestingModule } from '@nestjs/testing';
 import { MediaUrlService } from 'src/common/services/media-url.service';
-import { CoverModel } from '../models/book.model';
+import { BookModel, CoverModel } from '../models/book.model';
 import { PageModel } from '../models/page.model';
 import { BookResolver } from './book.resolver';
 import { CoverResolver, PageResolver } from './media.resolver';
@@ -150,4 +150,29 @@ describe('BookResolver', () => {
 			StorageBucket.BOOKS,
 		);
 	});
+});
+
+describe('BookResolver chapters filter', () => {
+	const getChapters = jest.fn().mockResolvedValue({ data: [] });
+	const resolver = new BookResolver(
+		...([{ getChapters }] as unknown as ConstructorParameters<
+			typeof BookResolver
+		>),
+	);
+
+	it.each([
+		[10000, 500],
+		[500, 500],
+		[30, 30],
+		[undefined, 100],
+	])(
+		'should ask for at most the REST maximum (%s -> %s)',
+		async (limit, expected) => {
+			await resolver.getBookChapters({ id: 'book-1' } as BookModel, {
+				limit,
+			});
+
+			expect(getChapters.mock.lastCall?.[1].limit).toBe(expected);
+		},
+	);
 });

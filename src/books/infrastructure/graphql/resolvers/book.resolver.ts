@@ -1,4 +1,7 @@
-import { BookChaptersCursorOptionsDto } from '@books/application/dto/book-chapters-cursor-options.dto';
+import {
+	BookChaptersCursorOptionsDto,
+	CHAPTER_PAGE_MAX_LIMIT,
+} from '@books/application/dto/book-chapters-cursor-options.dto';
 import { BookPageOptionsDto } from '@books/application/dto/book-page-options.dto';
 import { ChapterCommentsPageOptionsDto } from '@books/application/dto/chapter-comments-page-options.dto';
 import { AuthorsService } from '@books/application/services/authors.service';
@@ -203,7 +206,9 @@ export class BookResolver {
 		options.cursor = filter.cursor;
 		options.order = filter.order;
 		options.languageCode = filter.languageCode;
-		Object.assign(options, { limit: filter.limit ?? 100 });
+		Object.assign(options, {
+			limit: Math.min(filter.limit ?? 100, CHAPTER_PAGE_MAX_LIMIT),
+		});
 
 		const result = await this.booksService.getChapters(
 			book.id,
