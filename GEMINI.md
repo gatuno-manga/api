@@ -138,8 +138,10 @@ To maintain code quality and ensure nothing is broken, you MUST run the appropri
   * `npm run format:biome` - Formats code using Biome.
   * `npm run lint:secrets` - Runs Secretlint to check for exposed secrets.
 * **Testing:**
-  * `npm run test` - Runs unit tests.
-  * `npm run test:e2e` - Runs end-to-end tests.
+  * **Warning — Do NOT run the full test suite by default:** Running all tests at once (`npm run test` or `npm run test:e2e`) is a risk to the user's computer (high CPU/RAM usage and Jest worker pressure). Always run **only** the tests for the modified module or files (e.g., `npx jest src/<module>/` or `npm run test -- <path/to/spec>`). Reserve full-suite runs for CI or when the user explicitly asks for them.
+  * `npx jest src/<module>/` - Runs unit tests for a specific module (preferred).
+  * `npm run test` - Runs all unit tests (avoid locally unless explicitly requested; use CI).
+  * `npm run test:e2e` - Runs end-to-end tests (target a single spec with `npm run test:e2e -- <path/to/e2e-spec>` when needed).
   * `npm run test:cov` - Runs tests with coverage.
   * `npm run test:debug` - Runs tests in debug mode.
   * `npm run test:memory` - Runs tests checking for memory leaks.
@@ -148,7 +150,7 @@ To maintain code quality and ensure nothing is broken, you MUST run the appropri
   * `npm run start:dev` - Starts the application in development mode with SWC.
   * `npm run start:debug` - Starts the application in debug mode.
 
-**Mandatory Rule:** After implementing a change, you MUST ALWAYS run the relevant formatting/linting scripts (e.g., `npm run lint:fix` or `npm run format:biome`) and verify that tests pass (`npm run test`) before concluding the task. NEVER leave the code in a broken or unformatted state.
+**Mandatory Rule:** After implementing a change, you MUST ALWAYS run the relevant formatting/linting scripts (e.g., `npm run lint:fix` or `npm run format:biome`) and verify that the tests relevant to the modified module pass (`npx jest <module-or-spec-path>`). Do NOT run the full test suite (`npm run test`) by default — leave full runs to CI or explicit user requests. NEVER leave the code in a broken or unformatted state.
 
 ---
 
