@@ -165,4 +165,66 @@ describe('MfaService', () => {
 			);
 		});
 	});
+
+	describe('beginTotpSetup', () => {
+		beforeEach(() => {
+			jest.clearAllMocks();
+			mockUserRepository.findOne.mockResolvedValue({
+				id: 'user123',
+				email: 'user@example.com',
+			});
+		});
+
+		it('refuses while TOTP is enabled and keeps the factor and backup codes', async () => {
+			const config = {
+				isTotpEnabled: true,
+				totpSecretEncrypted: 'current-secret',
+				backupCodesHash: ['current-code'],
+			};
+			userMfaRepository.findOne.mockResolvedValue(config);
+
+			await expect(
+				service.beginTotpSetup('user123'),
+			).rejects.toMatchObject({
+				status: 409,
+				response: { code: 'MFA_ALREADY_ENABLED' },
+			});
+
+			expect(userMfaRepository.save).not.toHaveBeenCalled();
+			expect(config).toEqual({
+				isTotpEnabled: true,
+				totpSecretEncrypted: 'current-secret',
+				backupCodesHash: ['current-code'],
+			});
+		});
+
+		it('replaces the secret of a set-up that was never confirmed', async () => {
+			userMfaRepository.findOne.mockResolvedValue({
+				isTotpEnabled: false,
+				totpSecretEncrypted: 'unconfirmed-secret',
+			});
+
+			const result = await service.beginTotpSetup('user123');
+
+			expect(result.secret).toEqual(expect.any(String));
+			expect(userMfaRepository.save).toHaveBeenCalledWith(
+				expect.objectContaining({
+					isTotpEnabled: false,
+					totpSecretEncrypted:
+						expect.not.stringMatching('unconfirmed-secret'),
+				}),
+			);
+		});
+
+		it('starts set-up for an account without any MFA record', async () => {
+			userMfaRepository.findOne.mockResolvedValue(null);
+			userMfaRepository.save.mockImplementation(
+				async (config: unknown) => config,
+			);
+
+			const result = await service.beginTotpSetup('user123');
+
+			expect(result.otpauthUri).toContain(result.secret);
+		});
+	});
 });

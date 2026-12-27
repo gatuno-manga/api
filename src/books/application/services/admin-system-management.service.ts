@@ -1,9 +1,11 @@
 import { InjectQueue } from '@nestjs/bullmq';
 import { BadRequestException, NotFoundException } from '@nestjs/common';
-import { Injectable, Logger } from '@nestjs/common';
+import { Inject, Injectable, Logger } from '@nestjs/common';
 import { SchedulerRegistry } from '@nestjs/schedule';
 import { Queue } from 'bullmq';
 import { CronJob } from 'cron';
+import { Redis } from 'ioredis';
+import { REDIS_CLIENT } from 'src/infrastructure/redis/redis.constants';
 
 @Injectable()
 export class AdminSystemManagementService {
@@ -19,6 +21,7 @@ export class AdminSystemManagementService {
 		private readonly coverImageQueue: Queue,
 		@InjectQueue('fix-chapter-queue')
 		private readonly fixChapterQueue: Queue,
+		@Inject(REDIS_CLIENT) private readonly redis: Redis,
 	) {}
 
 	listCronJobs() {
@@ -97,8 +100,7 @@ export class AdminSystemManagementService {
 
 	private async getAutoPauseStatus(queueName: string) {
 		const key = `autopause:counter:${queueName}`;
-		const client = await this.chapterScrapingQueue.client;
-		const count = await client.get(key);
+		const count = await this.redis.get(key);
 		return {
 			consecutiveFailures: count ? Number.parseInt(count, 10) : 0,
 			threshold: 5, // Poderia vir do config
@@ -107,8 +109,7 @@ export class AdminSystemManagementService {
 
 	async resetAutoPauseCounter(queueName: string) {
 		const key = `autopause:counter:${queueName}`;
-		const client = await this.chapterScrapingQueue.client;
-		await client.del(key);
+		await this.redis.del(key);
 		return { success: true };
 	}
 

@@ -1,4 +1,4 @@
-import { UnauthorizedException } from '@nestjs/common';
+import { ConflictException, UnauthorizedException } from '@nestjs/common';
 
 /**
  * Machine-readable `code` on auth error bodies, so clients can branch
@@ -13,6 +13,7 @@ export const AuthErrorCode = {
 	REFRESH_TOKEN_REUSED: 'REFRESH_TOKEN_REUSED',
 	REFRESH_USER_NOT_FOUND: 'REFRESH_USER_NOT_FOUND',
 	CSRF_TOKEN_INVALID: 'CSRF_TOKEN_INVALID',
+	MFA_ALREADY_ENABLED: 'MFA_ALREADY_ENABLED',
 } as const;
 
 export type AuthErrorCode = (typeof AuthErrorCode)[keyof typeof AuthErrorCode];
@@ -35,5 +36,15 @@ export function refreshUnauthorized(
 		error: 'Unauthorized',
 		message,
 		code,
+	});
+}
+
+/** A 409 with the default Nest body plus `code`. */
+export function mfaAlreadyEnabled(): ConflictException {
+	return new ConflictException({
+		statusCode: 409,
+		error: 'Conflict',
+		message: 'Two-factor authentication is already enabled',
+		code: AuthErrorCode.MFA_ALREADY_ENABLED,
 	});
 }
