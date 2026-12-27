@@ -585,4 +585,36 @@ describe('TypeOrmBookRepositoryAdapter', () => {
 			expect(mockQueryBuilder.take).toHaveBeenCalledWith(10);
 		});
 	});
+
+	describe('findByIdsPreservingOrder', () => {
+		const access = { effectiveMaxWeightSensitiveContent: 0 };
+
+		it('should apply the access rules to the ids a search returned', async () => {
+			mockQueryBuilder.getMany.mockResolvedValue([]);
+
+			await adapter.findByIdsPreservingOrder(['id-1'], {
+				...access,
+				denyBookIds: ['id-2'],
+			});
+
+			expect(mockQueryBuilder.andWhere).toHaveBeenCalledWith(
+				'book.id NOT IN (:...denyBookIds)',
+				{ denyBookIds: ['id-2'] },
+			);
+			expect(mockQueryBuilder.setParameter).toHaveBeenCalledWith(
+				'maxWeight',
+				0,
+			);
+		});
+
+		it('should return nothing to a caller who is blocked from everything', async () => {
+			const result = await adapter.findByIdsPreservingOrder(['id-1'], {
+				...access,
+				blockedAll: true,
+			});
+
+			expect(result).toEqual([]);
+			expect(mockQueryBuilder.getMany).not.toHaveBeenCalled();
+		});
+	});
 });
