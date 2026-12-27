@@ -107,6 +107,22 @@ We live in an era where access to digital information is essential, yet volatile
    npm run start:prod
    ```
 
+### MQTT over TLS
+
+Since version v1.19.0, the Compose EMQX also serves MQTT over TLS, on host port 8884. This is the minimum version for live sync of the v1.0.0 app on https servers. The MQTT port without TLS (`NANOMQ_PORT`) stays the same, for the v0.x apps.
+
+1. Put the certificate with its full chain (`fullchain.pem`) and the key (`privkey.pem`) in `emqx/certs`, or in the folder set in `NANOMQ_TLS_CERT_DIR`. The certificate must be valid for the same host as the API, and EMQX runs as uid 1000, which must be able to read both files.
+2. Set `NANOMQ_TLS_ENABLED=true` in `.env`, open the port in the firewall and recreate the broker with `docker compose up -d emqx`, using the same `-f` files as the installation.
+
+With Let's Encrypt, copy the files instead of pointing to `/etc/letsencrypt/live`, which only holds links to files that only root can read. A certbot deploy hook can do it on every renewal:
+
+```sh
+install -o 1000 -m 644 "$RENEWED_LINEAGE/fullchain.pem" /path/to/api/emqx/certs/fullchain.pem
+install -o 1000 -m 600 "$RENEWED_LINEAGE/privkey.pem" /path/to/api/emqx/certs/privkey.pem
+```
+
+EMQX starts using the renewed certificate in about 2 minutes, without a restart. If the files were missing when it started, the TLS port refuses every connection, and it must be restarted once they are in the folder: `docker restart gatuno-emqx`.
+
 # ⚙️ Environment Variables
 
 | Variable | Description | Default |
@@ -166,7 +182,10 @@ We live in an era where access to digital information is essential, yet volatile
 | `PHPMYADMIN_PORT` | phpMyAdmin port in `docker-compose.tools.yml`. | - |
 | `REDISCOMMANDER_PORT` | Redis Commander port in `docker-compose.tools.yml`. | - |
 | `NANOMQ_HOST` | MQTT broker host. In Compose, it is EMQX. | `nanomq` |
-| `NANOMQ_PORT` | MQTT port of the broker. | `1883` |
+| `NANOMQ_PORT` | MQTT port of the broker. In Compose, it is only the host port: the API always uses the internal port 1883. | `1883` |
+| `NANOMQ_TLS_ENABLED` | Turns on MQTT over TLS in the Compose EMQX. See [MQTT over TLS](#mqtt-over-tls). | `false` |
+| `NANOMQ_TLS_PORT` | Host port for MQTT over TLS. Compose publishes it even while TLS is off. | `8884` |
+| `NANOMQ_TLS_CERT_DIR` | Host folder with `fullchain.pem` and `privkey.pem`. | `./emqx/certs` |
 | `NANOMQ_WS_PORT` | MQTT over WebSocket port. | `8083` |
 | `VAPID_PUBLIC_KEY` | VAPID public key for Web Push (`npx web-push generate-vapid-keys`). | - |
 | `VAPID_PRIVATE_KEY` | VAPID private key for Web Push. | - |
