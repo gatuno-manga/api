@@ -5,12 +5,21 @@ import { I_CHAPTER_REPOSITORY } from '@books/application/ports/chapter-repositor
 import { I_COVER_REPOSITORY } from '@books/application/ports/cover-repository.interface';
 import { BookContentUpdateService } from '@books/application/services/book-content-update.service';
 import { BookCreationService } from '@books/application/services/book-creation.service';
+import { BookEvents } from '@books/domain/constants/events.constant';
 import { ScrapingStatus } from '@books/domain/enums/scrapingStatus.enum';
 import { ChapterScrapingSharedService } from '@books/infrastructure/jobs/chapter-scraping.shared';
 import { MediaUrlService } from '@common/services/media-url.service';
 import { Logger } from '@nestjs/common';
+import { EventEmitter2 } from '@nestjs/event-emitter';
+import { PATTERN_METADATA } from '@nestjs/microservices/constants';
 import { Test, TestingModule } from '@nestjs/testing';
+import { getRepositoryToken } from '@nestjs/typeorm';
+import { WebsiteService } from '@websites/application/services/website.service';
+import { KafkaMessage } from 'kafkajs';
+import { Not } from 'typeorm';
+import { Chapter } from '../database/entities/chapter.entity';
 import { Cover } from '../database/entities/cover.entity';
+import { Page } from '../database/entities/page.entity';
 import { BooksKafkaConsumer } from './books-kafka.consumer';
 
 describe('BooksKafkaConsumer', () => {
@@ -18,6 +27,12 @@ describe('BooksKafkaConsumer', () => {
 	let coverRepositoryMock: any;
 	let redisServiceMock: any;
 	let redisClientMock: any;
+	let chapterEntityRepositoryMock: { findOne: jest.Mock; update: jest.Mock };
+	let pageEntityRepositoryMock: { delete: jest.Mock; save: jest.Mock };
+	let eventEmitterMock: { emit: jest.Mock };
+
+	const kafkaMessage = (payload: unknown) =>
+		({ value: Buffer.from(JSON.stringify(payload)) }) as KafkaMessage;
 
 	beforeEach(async () => {
 		coverRepositoryMock = {
@@ -35,6 +50,13 @@ describe('BooksKafkaConsumer', () => {
 			getClient: jest.fn().mockReturnValue(redisClientMock),
 		};
 
+		chapterEntityRepositoryMock = {
+			findOne: jest.fn(),
+			update: jest.fn().mockResolvedValue({ affected: 1 }),
+		};
+		pageEntityRepositoryMock = { delete: jest.fn(), save: jest.fn() };
+		eventEmitterMock = { emit: jest.fn() };
+
 		const module: TestingModule = await Test.createTestingModule({
 			providers: [
 				BooksKafkaConsumer,
@@ -46,10 +68,19 @@ describe('BooksKafkaConsumer', () => {
 					provide: BookCreationService,
 					useValue: {},
 				},
+				// The real service: the chapter rules live in it.
+				ChapterScrapingSharedService,
 				{
-					provide: ChapterScrapingSharedService,
-					useValue: {},
+					provide: getRepositoryToken(Chapter),
+					useValue: chapterEntityRepositoryMock,
 				},
+				{
+					provide: getRepositoryToken(Page),
+					useValue: pageEntityRepositoryMock,
+				},
+				{ provide: 'SCRAPER_SERVICE', useValue: {} },
+				{ provide: WebsiteService, useValue: {} },
+				{ provide: EventEmitter2, useValue: eventEmitterMock },
 				{
 					provide: MediaUrlService,
 					useValue: {},
@@ -200,6 +231,132 @@ describe('BooksKafkaConsumer', () => {
 			await consumer.handleCoversScrapingCompleted([message as any]);
 
 			expect(cover1.variants).toEqual(expectedVariants);
+		});
+	});
+
+	it.each([
+		['handleChapterScrapingFailed', 'scraping.chapter.failed'],
+		['handleBookScrapingFailed', 'scraping.book.failed'],
+	] as const)('subscribes %s to %s', (handler, topic) => {
+		expect(
+			Reflect.getMetadata(
+				PATTERN_METADATA,
+				BooksKafkaConsumer.prototype[handler],
+			),
+		).toEqual([topic]);
+	});
+
+	describe('handleChapterScrapingFailed', () => {
+		const failure = {
+			jobId: 'job-1',
+			chapterId: 'chapter-1',
+			error: 'SCRAPE_FAILED',
+			message: 'timeout waiting for selector',
+		};
+
+		beforeEach(() => {
+			chapterEntityRepositoryMock.findOne.mockResolvedValue({
+				id: 'chapter-1',
+				scrapingStatus: ScrapingStatus.PROCESS,
+				book: { id: 'book-1' },
+			});
+		});
+
+		it('marks the chapter as ERROR so the recovery scheduler retries it', async () => {
+			await consumer.handleChapterScrapingFailed([kafkaMessage(failure)]);
+
+			expect(chapterEntityRepositoryMock.update).toHaveBeenCalledWith(
+				expect.objectContaining({ id: 'chapter-1' }),
+				{ scrapingStatus: ScrapingStatus.ERROR },
+			);
+		});
+
+		it('tells the clients why the scraping failed', async () => {
+			await consumer.handleChapterScrapingFailed([kafkaMessage(failure)]);
+
+			expect(eventEmitterMock.emit).toHaveBeenCalledWith(
+				BookEvents.SCRAPING_FAILED,
+				{
+					chapterId: 'chapter-1',
+					bookId: 'book-1',
+					error: 'timeout waiting for selector',
+				},
+			);
+		});
+
+		it('keeps the pages the chapter already has', async () => {
+			await consumer.handleChapterScrapingFailed([kafkaMessage(failure)]);
+
+			expect(chapterEntityRepositoryMock.update).toHaveBeenCalled();
+			expect(pageEntityRepositoryMock.delete).not.toHaveBeenCalled();
+			expect(pageEntityRepositoryMock.save).not.toHaveBeenCalled();
+		});
+
+		it('releases the chapter lock even when the status cannot be saved', async () => {
+			chapterEntityRepositoryMock.update.mockRejectedValue(
+				new Error('database is down'),
+			);
+
+			await consumer.handleChapterScrapingFailed([kafkaMessage(failure)]);
+
+			expect(redisClientMock.del).toHaveBeenCalledWith(
+				'lock:scraping:chapter:chapter-1',
+			);
+		});
+
+		it('ignores a late failure of a chapter that is already READY or gone', async () => {
+			chapterEntityRepositoryMock.update.mockResolvedValue({
+				affected: 0,
+			});
+
+			await consumer.handleChapterScrapingFailed([kafkaMessage(failure)]);
+
+			expect(chapterEntityRepositoryMock.update).toHaveBeenCalledWith(
+				{ id: 'chapter-1', scrapingStatus: Not(ScrapingStatus.READY) },
+				expect.anything(),
+			);
+			expect(eventEmitterMock.emit).not.toHaveBeenCalled();
+		});
+
+		it('skips a message without chapterId and handles the rest of the batch', async () => {
+			await consumer.handleChapterScrapingFailed([
+				kafkaMessage({ jobId: 'job-0', error: 'SCRAPE_FAILED' }),
+				kafkaMessage(failure),
+			]);
+
+			expect(chapterEntityRepositoryMock.update).toHaveBeenCalledTimes(1);
+			expect(redisClientMock.del).toHaveBeenCalledTimes(1);
+		});
+	});
+
+	describe('handleBookScrapingFailed', () => {
+		it('releases the book lock so the next update is not blocked until its TTL', async () => {
+			await consumer.handleBookScrapingFailed([
+				kafkaMessage({
+					jobId: 'job-1',
+					bookId: 'book-1',
+					error: 'SCRAPE_FAILED',
+					message: 'site is down',
+				}),
+			]);
+
+			expect(redisClientMock.del).toHaveBeenCalledWith(
+				'lock:scraping:book:book-1',
+			);
+		});
+
+		it('accepts the failure of a new book, which has no bookId and no lock', async () => {
+			await expect(
+				consumer.handleBookScrapingFailed([
+					kafkaMessage({
+						jobId: 'job-1',
+						error: 'SCRAPE_FAILED',
+						message: 'site is down',
+					}),
+				]),
+			).resolves.toBeUndefined();
+
+			expect(redisClientMock.del).not.toHaveBeenCalled();
 		});
 	});
 });

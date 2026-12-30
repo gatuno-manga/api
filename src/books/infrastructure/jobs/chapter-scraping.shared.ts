@@ -10,7 +10,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { RedisService } from '@src/infrastructure/redis/redis.service';
 import { WebsiteService } from '@src/websites/application/services/website.service';
 import { ImageMetadata } from 'src/common/domain/value-objects/image-metadata.vo';
-import { Repository } from 'typeorm';
+import { Not, Repository } from 'typeorm';
 
 type ChapterPageInput =
 	| string
@@ -155,6 +155,34 @@ export class ChapterScrapingSharedService implements OnModuleInit {
 			bookId: chapter.book?.id,
 			error,
 		});
+	}
+
+	/**
+	 * Marca como ERROR um capítulo cujo scraping falhou no microserviço, para que
+	 * a recuperação tente de novo. As páginas existentes não são alteradas.
+	 */
+	async failChapterScraping(chapterId: string, error: string): Promise<void> {
+		// Na primeira assinatura do tópico o consumer lê as falhas antigas ainda
+		// retidas, e uma mensagem pode ser reentregue: nenhuma das duas pode
+		// derrubar um capítulo que já foi concluído depois dela.
+		const { affected } = await this.chapterRepository.update(
+			{ id: chapterId, scrapingStatus: Not(ScrapingStatus.READY) },
+			{ scrapingStatus: ScrapingStatus.ERROR },
+		);
+		if (!affected) {
+			this.logger.warn(
+				`Falha de scraping ignorada: capítulo ${chapterId} já concluído ou inexistente.`,
+			);
+			return;
+		}
+
+		const chapter = await this.chapterRepository.findOne({
+			where: { id: chapterId },
+			relations: ['book'],
+		});
+		if (!chapter) return;
+
+		this.emitFailedEvent(chapter, error);
 	}
 
 	/**
