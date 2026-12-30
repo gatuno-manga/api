@@ -170,5 +170,10 @@ export class WebsiteService implements OnApplicationBootstrap {
 				dto.newBookExtractScript,
 			);
 		}
+		if (dto.chapterExtractScript) {
+			dto.chapterExtractScript = minifyScrapingScript(
+				dto.chapterExtractScript,
+			);
+		}
 	}
 }

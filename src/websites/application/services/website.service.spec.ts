@@ -141,4 +141,61 @@ describe('WebsiteService', () => {
 			expect(result).toEqual({ isValid: true, result: expectedResult });
 		});
 	});
+
+	describe('API-based chapters', () => {
+		const script = `async ({ targetUrl }) => {
+			// the reader API returns the pages in order
+			const id = targetUrl.split('/').pop();
+			const response = await fetch(\`https://api.example.com/chapters/\${id}\`);
+			/* absolute URLs only */
+			const pages = await response.json();
+			return pages.map((page) => "https://cdn.example.com/" + page);
+		}`;
+		const minifiedScript = `async ({ targetUrl }) => {
+const id = targetUrl.split('/').pop();
+const response = await fetch(\`https://api.example.com/chapters/\${id}\`);
+const pages = await response.json();
+return pages.map((page) => "https://cdn.example.com/" + page);
+}`;
+		const headers = { Referer: 'https://example.com/' };
+
+		beforeEach(() => {
+			websiteRepositoryMock.save.mockImplementation(
+				async (website: Website) => website,
+			);
+		});
+
+		it('registers the headers and the minified script, and sends both to the scraper cache', async () => {
+			const dto = new RegisterWebSiteDto();
+			dto.url = 'https://example.com';
+			dto.selector = 'img';
+			dto.chapterExtractScript = script;
+			dto.headers = headers;
+
+			await service.registerWebsite(dto);
+
+			const expected = expect.objectContaining({
+				chapterExtractScript: minifiedScript,
+				headers,
+			});
+			expect(websiteRepositoryMock.save).toHaveBeenCalledWith(expected);
+			expect(websiteCacheMock.set).toHaveBeenCalledWith(expected);
+		});
+
+		it('updates both fields and refreshes the scraper cache', async () => {
+			websiteRepositoryMock.findById.mockResolvedValue(new Website());
+			const dto = new UpdateWebsiteDto();
+			dto.chapterExtractScript = script;
+			dto.headers = headers;
+
+			await service.update('123', dto);
+
+			const expected = expect.objectContaining({
+				chapterExtractScript: minifiedScript,
+				headers,
+			});
+			expect(websiteRepositoryMock.save).toHaveBeenCalledWith(expected);
+			expect(websiteCacheMock.set).toHaveBeenCalledWith(expected);
+		});
+	});
 });
