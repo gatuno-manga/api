@@ -3,6 +3,10 @@ import {
 	I_AUTHOR_REPOSITORY,
 } from '@books/application/ports/author-repository.interface';
 import {
+	IBookReadingProgressRepository,
+	I_BOOK_READING_PROGRESS_REPOSITORY,
+} from '@books/application/ports/book-reading-progress-repository.interface';
+import {
 	IChapterReadRepository,
 	I_CHAPTER_READ_REPOSITORY,
 } from '@books/application/ports/chapter-read-repository.interface';
@@ -22,6 +26,7 @@ import { Author } from '@books/domain/entities/author';
 import { Chapter } from '@books/domain/entities/chapter';
 import { Cover } from '@books/domain/entities/cover';
 import { Tag } from '@books/domain/entities/tag';
+import { BookReadingProgress } from '@books/domain/types/book-reading-progress.types';
 import { Inject, Injectable, Scope } from '@nestjs/common';
 import DataLoader from 'dataloader';
 
@@ -38,7 +43,38 @@ export class BookDataLoaderService {
 		private readonly tagRepository: ITagRepository,
 		@Inject(I_CHAPTER_READ_REPOSITORY)
 		private readonly chapterReadRepository: IChapterReadRepository,
+		@Inject(I_BOOK_READING_PROGRESS_REPOSITORY)
+		private readonly bookReadingProgressRepository: IBookReadingProgressRepository,
 	) {}
+
+	private readonly readingProgressLoaders = new Map<
+		string,
+		DataLoader<string, BookReadingProgress | null>
+	>();
+
+	/**
+	 * DataLoader do progresso de um usuário em cada livro. Um loader por usuário,
+	 * para que as respostas nunca se misturem.
+	 */
+	public readingProgressLoader(
+		userId: string,
+	): DataLoader<string, BookReadingProgress | null> {
+		const existing = this.readingProgressLoaders.get(userId);
+		if (existing) return existing;
+
+		const loader = new DataLoader<string, BookReadingProgress | null>(
+			async (bookIds: readonly string[]) => {
+				const progress =
+					await this.bookReadingProgressRepository.findByBookIds(
+						userId,
+						[...bookIds],
+					);
+				return bookIds.map((bookId) => progress.get(bookId) ?? null);
+			},
+		);
+		this.readingProgressLoaders.set(userId, loader);
+		return loader;
+	}
 
 	private readonly chapterReadLoaders = new Map<
 		string,

@@ -15,6 +15,7 @@ import { UsersModule } from '@users/users.module';
 import { WebsitesModule } from '@websites/websites.module';
 import { I_UNIT_OF_WORK } from 'src/common/application/ports/unit-of-work.interface';
 import { I_AUTHOR_REPOSITORY } from './application/ports/author-repository.interface';
+import { I_BOOK_READING_PROGRESS_REPOSITORY } from './application/ports/book-reading-progress-repository.interface';
 import { I_BOOK_RELATIONSHIP_REPOSITORY } from './application/ports/book-relationship-repository.interface';
 import { I_BOOK_REPOSITORY } from './application/ports/book-repository.interface';
 import { I_CHAPTER_COMMENT_REPOSITORY } from './application/ports/chapter-comment-repository.interface';
@@ -44,6 +45,7 @@ import { DownloadModule } from './application/services/download.module';
 import { SensitiveContentService } from './application/services/sensitive-content.service';
 import { TagsService } from './application/services/tags.service';
 import { TypeOrmAuthorRepositoryAdapter } from './infrastructure/database/adapters/typeorm-author-repository.adapter';
+import { TypeOrmBookReadingProgressRepositoryAdapter } from './infrastructure/database/adapters/typeorm-book-reading-progress-repository.adapter';
 import { TypeOrmBookRelationshipRepositoryAdapter } from './infrastructure/database/adapters/typeorm-book-relationship-repository.adapter';
 import { TypeOrmBookRepositoryAdapter } from './infrastructure/database/adapters/typeorm-book-repository.adapter';
 import { TypeOrmChapterCommentRepositoryAdapter } from './infrastructure/database/adapters/typeorm-chapter-comment-repository.adapter';
@@ -242,6 +244,10 @@ import { ContentUploadedListener } from './infrastructure/notifiers/content-uplo
 		{
 			provide: I_CHAPTER_READ_REPOSITORY,
 			useClass: TypeOrmChapterReadRepositoryAdapter,
+		},
+		{
+			provide: I_BOOK_READING_PROGRESS_REPOSITORY,
+			useClass: TypeOrmBookReadingProgressRepositoryAdapter,
 		},
 		{
 			provide: I_CHAPTER_COMMENT_REPOSITORY,
