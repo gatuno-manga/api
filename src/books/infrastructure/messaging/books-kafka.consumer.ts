@@ -294,14 +294,16 @@ export class BooksKafkaConsumer {
 		}
 	}
 
+	/**
+	 * O scraper publica este evento antes de baixar as imagens, então ainda não há
+	 * página armazenada para registrar: só `scraping.chapter.completed` grava as
+	 * páginas e marca o capítulo como READY.
+	 */
 	@EventPattern('scraping.chapter.pages_extracted')
-	async handleChapterPagesExtracted(
+	handleChapterPagesExtracted(
 		@Payload() messages: KafkaMessage[] | ChapterCompletedPayload,
 	) {
 		const messageArray = Array.isArray(messages) ? messages : [messages];
-		this.logger.debug(
-			`handleChapterPagesExtracted: processando ${messageArray.length} mensagens`,
-		);
 
 		for (const message of messageArray) {
 			const data = this.parseMessage<ChapterCompletedPayload>(
@@ -313,32 +315,13 @@ export class BooksKafkaConsumer {
 			const pages = data.images || data.pages || data.results;
 
 			if (!chapterId) {
-				this.logger.error(
-					'Fast-Track: Mensagem de páginas extraídas sem ID!',
-				);
+				this.logger.error('Mensagem de páginas extraídas sem ID!');
 				continue;
 			}
 
-			if (!pages || !Array.isArray(pages)) {
-				this.logger.warn(
-					`Fast-Track: Capítulo ${chapterId} sem páginas extraídas no payload!`,
-				);
-				continue;
-			}
-
-			try {
-				await this.chapterScrapingShared.finalizeChapterScraping(
-					chapterId,
-					pages,
-				);
-				this.logger.log(
-					`Fast-Track: URLs de páginas registradas para o capítulo ${chapterId}.`,
-				);
-			} catch (error) {
-				this.logger.error(
-					`Fast-Track: Erro ao registrar páginas para o capítulo ${chapterId}: ${error instanceof Error ? error.message : String(error)}`,
-				);
-			}
+			this.logger.log(
+				`Capítulo ${chapterId}: ${pages?.length ?? 0} páginas extraídas, aguardando o download.`,
+			);
 		}
 	}
 
