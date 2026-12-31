@@ -39,8 +39,9 @@ export class CollectionsSyncProvider
 		);
 	}
 
-	async push(user: CurrentUserDto, data: SyncCollectionDto[]): Promise<void> {
-		for (const col of data) {
+	async push(user: CurrentUserDto, data: unknown[]): Promise<void> {
+		// The global pipe has already validated these rows.
+		for (const col of data as SyncCollectionDto[]) {
 			try {
 				await this.processSyncPushCollectionUseCase.execute(
 					user.userId,
