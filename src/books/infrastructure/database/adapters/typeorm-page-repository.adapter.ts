@@ -188,6 +188,14 @@ export class TypeOrmPageRepositoryAdapter implements IPageRepository {
 			});
 			if (!page) return;
 
+			// The first part may already be the path of this page, so the path
+			// alone does not tell whether the page was expanded before.
+			const isExpanded = await repository.exists({
+				where: { chapter: { id: chapterId }, path: parts[1].path },
+				withDeleted: true,
+			});
+			if (isExpanded) return;
+
 			// MySQL checks the unique key row by row, so the last page moves
 			// first. Soft-deleted pages hold their index too and move along.
 			await repository

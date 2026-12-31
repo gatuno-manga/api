@@ -17,6 +17,7 @@ describe('TypeOrmPageRepositoryAdapter', () => {
 	const pageRepository = {
 		find: jest.fn(),
 		findOne: jest.fn(),
+		exists: jest.fn(),
 		update: jest.fn(),
 		insert: jest.fn(),
 		save: jest.fn(),
@@ -54,6 +55,7 @@ describe('TypeOrmPageRepositoryAdapter', () => {
 
 	beforeEach(async () => {
 		jest.clearAllMocks();
+		pageRepository.exists.mockResolvedValue(false);
 		const module = await Test.createTestingModule({
 			providers: [
 				TypeOrmPageRepositoryAdapter,
@@ -123,6 +125,27 @@ describe('TypeOrmPageRepositoryAdapter', () => {
 			});
 			expect(shift.execute).not.toHaveBeenCalled();
 			expect(pageRepository.update).not.toHaveBeenCalled();
+			expect(pageRepository.insert).not.toHaveBeenCalled();
+		});
+
+		it('does not add the parts again to a page that already is the first part', async () => {
+			const page = storedPage(7, 2, 'ab/b_part1.webp');
+			pageRepository.find.mockResolvedValue([page]);
+			pageRepository.findOne.mockResolvedValue(page);
+			pageRepository.exists.mockResolvedValue(true);
+
+			await adapter.updateBatch([
+				{ ...tallUpdate('b', 2), oldPath: 'ab/b_part1.webp' },
+			]);
+
+			expect(pageRepository.exists).toHaveBeenCalledWith({
+				where: {
+					chapter: { id: 'chapter-1' },
+					path: 'ab/b_part2.webp',
+				},
+				withDeleted: true,
+			});
+			expect(shift.execute).not.toHaveBeenCalled();
 			expect(pageRepository.insert).not.toHaveBeenCalled();
 		});
 
