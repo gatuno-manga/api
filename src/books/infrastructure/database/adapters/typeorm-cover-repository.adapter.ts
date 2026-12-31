@@ -4,7 +4,10 @@ import { Cover as InfrastructureCover } from '@books/infrastructure/database/ent
 import { Injectable, Optional } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { ImageMetadata } from '@src/common/domain/value-objects/image-metadata.vo';
-import { ImageVariant } from '@src/common/domain/value-objects/image-variant.vo';
+import {
+	ImageVariant,
+	mergeVariants,
+} from '@src/common/domain/value-objects/image-variant.vo';
 import {
 	EntityManager,
 	FindOptionsOrder,
@@ -199,12 +202,25 @@ export class TypeOrmCoverRepositoryAdapter implements ICoverRepository {
 					`books/${u.oldPath}` === cover.url,
 			);
 			if (update) {
+				// Um reprocessamento parcial traz só as larguras que faltavam.
+				const isSameImage =
+					cover.url === update.newPath ||
+					cover.url === `books/${update.newPath}`;
 				await this.repository.update(cover.id, {
 					url: update.newPath,
 					...(update.metadata
 						? { metadata: update.metadata as ImageMetadata }
 						: {}),
-					...(update.variants ? { variants: update.variants } : {}),
+					...(update.variants
+						? {
+								variants: isSameImage
+									? mergeVariants(
+											cover.variants,
+											update.variants,
+										)
+									: update.variants,
+							}
+						: {}),
 				} as Parameters<Repository<InfrastructureCover>['update']>[1]);
 			}
 		}

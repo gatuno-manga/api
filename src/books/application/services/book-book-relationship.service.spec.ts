@@ -76,7 +76,7 @@ describe('BookBookRelationshipService', () => {
 
 	it.each([
 		[
-			'a menor variante',
+			'a variante de lista, e não uma menor,',
 			[
 				{
 					width: 600,
@@ -88,6 +88,7 @@ describe('BookBookRelationshipService', () => {
 					path: 'ab/capa_w300.webp',
 					metadata: { width: 300, height: 444 },
 				},
+				{ width: 75, path: 'ab/capa_w75.webp' },
 			],
 			'https://media.gatuno.local/ab/capa_w300.webp',
 			{ width: 300, height: 444 },
