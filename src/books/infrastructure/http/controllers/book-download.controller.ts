@@ -16,6 +16,8 @@ import {
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import { Response } from 'express';
+import { CurrentUserDto } from 'src/auth/application/dto/current-user.dto';
+import { CurrentUser } from 'src/auth/infrastructure/framework/current-user.decorator';
 import { JwtAuthGuard } from 'src/auth/infrastructure/framework/jwt-auth.guard';
 import { SWAGGER_AUTH_SCHEME } from 'src/common/swagger/swagger-auth.constants';
 import { PermissionsGuard } from 'src/users/application/services/permissions.guard';
@@ -43,14 +45,20 @@ export class BookDownloadController {
 		@Param('idBook') idBook: string,
 		@Query() query: DownloadBookQueryDto,
 		@Res({ passthrough: true }) res: Response,
+		@CurrentUser() user: CurrentUserDto,
 	): Promise<StreamableFile> {
 		this.logger.log(`GET Download request for book ${idBook}`);
 
 		const { file, fileName, contentType } =
-			await this.downloadService.downloadBook(idBook, {
-				format: query.format,
-				chapterIds: query.chapterIds,
-			});
+			await this.downloadService.downloadBook(
+				idBook,
+				{
+					format: query.format,
+					chapterIds: query.chapterIds,
+				},
+				user.maxWeightSensitiveContent,
+				user.userId,
+			);
 
 		// Definir headers para download
 		res.set({
@@ -71,6 +79,7 @@ export class BookDownloadController {
 		@Param('idBook') idBook: string,
 		@Body() body: DownloadBookBodyDto,
 		@Res({ passthrough: true }) res: Response,
+		@CurrentUser() user: CurrentUserDto,
 	): Promise<StreamableFile> {
 		const chapterCount = body.chapterIds?.length ?? 'all';
 		this.logger.log(
@@ -78,7 +87,12 @@ export class BookDownloadController {
 		);
 
 		const { file, fileName, contentType } =
-			await this.downloadService.downloadBook(idBook, body);
+			await this.downloadService.downloadBook(
+				idBook,
+				body,
+				user.maxWeightSensitiveContent,
+				user.userId,
+			);
 
 		// Definir headers para download
 		res.set({

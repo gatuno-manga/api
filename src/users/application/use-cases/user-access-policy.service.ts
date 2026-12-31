@@ -332,6 +332,28 @@ export class UserAccessPolicyService {
 		};
 	}
 
+	async canAccessBook(
+		book: {
+			id: string;
+			tags: { id: string }[];
+			sensitiveContent: { id: string; weight: number }[];
+		},
+		baseMaxWeightSensitiveContent: number,
+		userId?: string,
+	): Promise<boolean> {
+		const { blocked } = await this.evaluateAccessForBook({
+			userId,
+			bookId: book.id,
+			bookTagIds: book.tags.map(({ id }) => id),
+			bookSensitiveContentIds: book.sensitiveContent.map(({ id }) => id),
+			bookSensitiveContentWeights: book.sensitiveContent.map(
+				({ weight }) => weight,
+			),
+			baseMaxWeightSensitiveContent,
+		});
+		return !blocked;
+	}
+
 	async evaluateAccessForBook(params: {
 		userId?: string;
 		bookId: string;

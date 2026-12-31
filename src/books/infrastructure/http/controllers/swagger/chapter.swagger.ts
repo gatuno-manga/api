@@ -15,6 +15,10 @@ export function ApiDocsGetChapter() {
 			example: '550e8400-e29b-41d4-a716-446655440000',
 		}),
 		ApiResponse({ status: 200, description: 'Capitulo encontrado' }),
+		ApiResponse({
+			status: 403,
+			description: 'O usuario nao pode acessar o livro do capitulo',
+		}),
 		ApiResponse(COMMON_RESPONSES.NOT_FOUND),
 		ApiResponse(COMMON_RESPONSES.TOO_MANY_REQUESTS),
 	);
@@ -149,7 +153,7 @@ export function ApiDocsGetChaptersBatch() {
 		ApiOperation({
 			summary: 'Obter dados de multiplos capitulos',
 			description:
-				'Retorna conteudo e detalhes de varios capitulos de uma vez (otimizado para download offline)',
+				'Retorna conteudo e detalhes de varios capitulos de uma vez (otimizado para download offline). Omite os capitulos de livros que o usuario nao pode acessar.',
 		}),
 		ApiBody({ type: [String], description: 'Array de IDs de capitulos' }),
 		ApiResponse({
