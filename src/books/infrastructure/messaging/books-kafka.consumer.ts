@@ -207,13 +207,6 @@ export class BooksKafkaConsumer {
 			const bookId = data.bookId || data.book_id;
 			const jobId = data.jobId || data.job_id;
 
-			if (!bookId) {
-				this.logger.error(
-					'Mensagem de scraping de novo livro sem bookId!',
-				);
-				continue;
-			}
-
 			try {
 				const authors: CreateAuthorDto[] = (data.authors || []).map(
 					(name) => ({ name }),
@@ -232,7 +225,7 @@ export class BooksKafkaConsumer {
 						urlOrigin: targetUrl,
 						urlImgs: (data.covers || []).map((c) => ({
 							url: c.url,
-							title: 'Cover Image',
+							title: c.title || 'Cover Image',
 						})),
 					},
 					ignoreConflict: true,
@@ -245,12 +238,14 @@ export class BooksKafkaConsumer {
 				);
 			} catch (error) {
 				this.logger.error(
-					`Erro ao processar criação de livro ${bookId}: ${error instanceof Error ? error.message : String(error)}`,
+					`Erro ao processar criação de livro (Job: ${jobId || 'N/A'}): ${error instanceof Error ? error.message : String(error)}`,
 				);
 			} finally {
-				await this.redisService
-					.getClient()
-					.del(`lock:scraping:book:${bookId}`);
+				if (bookId) {
+					await this.redisService
+						.getClient()
+						.del(`lock:scraping:book:${bookId}`);
+				}
 			}
 		}
 	}

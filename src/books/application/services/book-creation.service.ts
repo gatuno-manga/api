@@ -242,6 +242,7 @@ export class BookCreationService implements OnModuleInit {
 						originalUrl: chDto.url,
 						index: chDto.index,
 						isFinal: chDto.isFinal ?? false,
+						languageCode: chDto.languageCode,
 						specificSelector: chDto.specificSelector,
 						book: savedBook,
 						scrapingStatus: ScrapingStatus.PROCESS,

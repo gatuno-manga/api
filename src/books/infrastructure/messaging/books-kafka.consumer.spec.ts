@@ -1,4 +1,5 @@
 import { RedisService } from '@/infrastructure/redis/redis.service';
+import { AppConfigService } from '@app-config/app-config.service';
 import { I_BOOK_REPOSITORY } from '@books/application/ports/book-repository.interface';
 import { I_CHAPTER_COMMENT_REPOSITORY } from '@books/application/ports/chapter-comment-repository.interface';
 import { I_CHAPTER_REPOSITORY } from '@books/application/ports/chapter-repository.interface';
@@ -36,6 +37,9 @@ describe('BooksKafkaConsumer', () => {
 		jest.Mock
 	>;
 	let eventEmitterMock: { emit: jest.Mock };
+	let bookCreationServiceMock: { createBook: jest.Mock };
+	let chapterRepositoryMock: Record<'findById' | 'update', jest.Mock>;
+	let commentRepositoryMock: Record<'findById' | 'update', jest.Mock>;
 
 	const kafkaMessage = (payload: unknown) =>
 		({ value: Buffer.from(JSON.stringify(payload)) }) as KafkaMessage;
@@ -68,6 +72,13 @@ describe('BooksKafkaConsumer', () => {
 			save: jest.fn(),
 		};
 		eventEmitterMock = { emit: jest.fn() };
+		bookCreationServiceMock = {
+			createBook: jest
+				.fn()
+				.mockResolvedValue({ id: 'book-1', title: 'One Piece' }),
+		};
+		chapterRepositoryMock = { findById: jest.fn(), update: jest.fn() };
+		commentRepositoryMock = { findById: jest.fn(), update: jest.fn() };
 
 		const module: TestingModule = await Test.createTestingModule({
 			providers: [
@@ -78,7 +89,7 @@ describe('BooksKafkaConsumer', () => {
 				},
 				{
 					provide: BookCreationService,
-					useValue: {},
+					useValue: bookCreationServiceMock,
 				},
 				// The real service: the chapter rules live in it.
 				ChapterScrapingSharedService,
@@ -95,7 +106,9 @@ describe('BooksKafkaConsumer', () => {
 				{ provide: EventEmitter2, useValue: eventEmitterMock },
 				{
 					provide: MediaUrlService,
-					useValue: {},
+					useValue: new MediaUrlService({
+						rustfsPublicUrl: 'https://files.gatuno.test',
+					} as AppConfigService),
 				},
 				{
 					provide: RedisService,
@@ -107,7 +120,7 @@ describe('BooksKafkaConsumer', () => {
 				},
 				{
 					provide: I_CHAPTER_REPOSITORY,
-					useValue: {},
+					useValue: chapterRepositoryMock,
 				},
 				{
 					provide: I_COVER_REPOSITORY,
@@ -115,7 +128,7 @@ describe('BooksKafkaConsumer', () => {
 				},
 				{
 					provide: I_CHAPTER_COMMENT_REPOSITORY,
-					useValue: {},
+					useValue: commentRepositoryMock,
 				},
 			],
 		}).compile();
@@ -313,6 +326,76 @@ describe('BooksKafkaConsumer', () => {
 			);
 		});
 	});
+
+	describe('handleNewBookScrapingCompleted', () => {
+		const scrapedBook = {
+			jobId: 'job-1',
+			targetUrl: 'https://example.com/one-piece',
+			title: 'One Piece',
+			chapters: [
+				{ title: 'Capítulo 1', url: 'https://example.com/1', index: 1 },
+			],
+			covers: [
+				{ url: 'https://cdn.test/a.jpg', title: 'Volume 1' },
+				{ url: 'https://cdn.test/b.jpg', title: '' },
+			],
+		};
+
+		it('creates the book although it has no bookId yet, and has no lock to release', async () => {
+			await consumer.handleNewBookScrapingCompleted([
+				kafkaMessage(scrapedBook),
+			]);
+
+			expect(bookCreationServiceMock.createBook).toHaveBeenCalledWith(
+				expect.objectContaining({
+					title: 'One Piece',
+					originalUrl: ['https://example.com/one-piece'],
+					cover: {
+						urlOrigin: 'https://example.com/one-piece',
+						urlImgs: [
+							{
+								url: 'https://cdn.test/a.jpg',
+								title: 'Volume 1',
+							},
+							{
+								url: 'https://cdn.test/b.jpg',
+								title: 'Cover Image',
+							},
+						],
+					},
+				}),
+			);
+			expect(redisClientMock.del).not.toHaveBeenCalled();
+		});
+
+		it('names the job when the book cannot be created and goes on with the batch', async () => {
+			bookCreationServiceMock.createBook.mockRejectedValueOnce(
+				new Error('database is down'),
+			);
+			const error = jest.spyOn(Logger.prototype, 'error');
+
+			await consumer.handleNewBookScrapingCompleted([
+				kafkaMessage(scrapedBook),
+				kafkaMessage({ ...scrapedBook, jobId: 'job-2' }),
+			]);
+
+			expect(error).toHaveBeenCalledWith(
+				expect.stringMatching(/job-1.*database is down/),
+			);
+			expect(bookCreationServiceMock.createBook).toHaveBeenCalledTimes(2);
+		});
+
+		it('releases the book lock when the message has a bookId', async () => {
+			await consumer.handleNewBookScrapingCompleted([
+				kafkaMessage({ ...scrapedBook, bookId: 'book-1' }),
+			]);
+
+			expect(redisClientMock.del).toHaveBeenCalledWith(
+				'lock:scraping:book:book-1',
+			);
+		});
+	});
+
 	it.each([
 		['handleChapterScrapingFailed', 'scraping.chapter.failed'],
 		['handleBookScrapingFailed', 'scraping.book.failed'],
