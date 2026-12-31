@@ -11,7 +11,11 @@ const WEBSITE_ID = '0193a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b';
 
 describe('WebsiteController (HTTP)', () => {
 	let app: INestApplication;
-	const service = { registerWebsite: jest.fn(), update: jest.fn() };
+	const service = {
+		registerWebsite: jest.fn(),
+		update: jest.fn(),
+		testScript: jest.fn(),
+	};
 	const website = { url: 'https://example.com', selector: 'img' };
 
 	beforeAll(async () => {
@@ -89,5 +93,41 @@ describe('WebsiteController (HTTP)', () => {
 			WEBSITE_ID,
 			expect.objectContaining(body),
 		);
+	});
+
+	describe('POST /website/test-script', () => {
+		const scriptTest = {
+			targetUrl: 'https://example.com/chapter/1',
+			script: 'async ({ targetUrl }) => [targetUrl]',
+			context: 'PAGES',
+		};
+
+		it('passes the whole test on, with the website headers', async () => {
+			const body = { ...scriptTest, headers: { 'X-Api': '1' } };
+
+			await request(app.getHttpServer())
+				.post('/website/test-script')
+				.send(body)
+				.expect(201);
+
+			expect(service.testScript).toHaveBeenCalledWith(
+				expect.objectContaining(body),
+			);
+		});
+
+		// An unknown context would run a chapter script on the opened page and
+		// report a result that no chapter would get.
+		it.each([
+			['an unknown context', { context: 'pages' }],
+			['a header that is not a string', { headers: { 'X-Api': 1 } }],
+			['a missing script', { script: undefined }],
+		])('rejects %s', async (_, invalid) => {
+			await request(app.getHttpServer())
+				.post('/website/test-script')
+				.send({ ...scriptTest, ...invalid })
+				.expect(400);
+
+			expect(service.testScript).not.toHaveBeenCalled();
+		});
 	});
 });

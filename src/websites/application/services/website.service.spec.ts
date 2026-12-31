@@ -124,28 +124,45 @@ describe('WebsiteService', () => {
 	});
 
 	describe('testScript', () => {
+		const scriptTest = { targetUrl: 'https://test.com', script: 'script' };
+
 		afterEach(() => jest.useRealTimers());
 
 		it('should call scriptTestClient.send and return result', async () => {
 			const expectedResult = { title: 'Test' };
 			scriptTestClientMock.send.mockReturnValue(of(expectedResult));
 
-			const result = await service.testScript(
-				'https://test.com',
-				'script',
-				undefined,
-				false,
-			);
+			const result = await service.testScript(scriptTest);
 
 			expect(scriptTestClientMock.send).toHaveBeenCalledWith(
 				'scraping.test',
-				{
-					targetUrl: 'https://test.com',
-					script: 'script',
-					useFlareSolverr: false,
-				},
+				scriptTest,
 			);
 			expect(result).toEqual({ isValid: true, result: expectedResult });
+		});
+
+		it('tells the scraper to run a chapter script as in a chapter, with the website headers', async () => {
+			const pages = ['https://cdn.test.com/1.jpg'];
+			scriptTestClientMock.send.mockReturnValue(of(pages));
+
+			const result = await service.testScript({
+				...scriptTest,
+				context: 'PAGES',
+				headers: { 'X-Api-Key': 'key' },
+			});
+
+			expect(scriptTestClientMock.send).toHaveBeenCalledWith(
+				'scraping.test',
+				expect.objectContaining({
+					context: 'PAGES',
+					headers: { 'X-Api-Key': 'key' },
+				}),
+			);
+			expect(result).toEqual({
+				isValid: true,
+				errors: [],
+				result: pages,
+			});
 		});
 
 		it('subscribes to the reply, without which every test is rejected', () => {
@@ -159,7 +176,7 @@ describe('WebsiteService', () => {
 				throwError(() => 'ReferenceError: foo is not defined'),
 			);
 
-			const test = service.testScript('https://test.com', 'script');
+			const test = service.testScript(scriptTest);
 
 			await expect(test).rejects.toThrow(BadGatewayException);
 			await expect(test).rejects.toThrow('foo is not defined');
@@ -169,9 +186,9 @@ describe('WebsiteService', () => {
 			jest.useFakeTimers();
 			scriptTestClientMock.send.mockReturnValue(NEVER);
 
-			const test = expect(
-				service.testScript('https://test.com', 'script'),
-			).rejects.toThrow(GatewayTimeoutException);
+			const test = expect(service.testScript(scriptTest)).rejects.toThrow(
+				GatewayTimeoutException,
+			);
 			await jest.advanceTimersByTimeAsync(180_000);
 
 			await test;

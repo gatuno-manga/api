@@ -531,6 +531,7 @@ export class BooksKafkaConsumer {
 						cover.url = path;
 					}
 					cover.scrapingStatus = ScrapingStatus.READY;
+					cover.failureReportedAt = null;
 					await this.coverRepository.save(cover);
 				}
 

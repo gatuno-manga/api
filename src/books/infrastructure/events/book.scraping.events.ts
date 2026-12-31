@@ -84,6 +84,7 @@ export class BookScrapingEvents {
 				chapters.map((chapter) => {
 					chapter.scrapingStatus = ScrapingStatus.PROCESS;
 					chapter.retries = 0;
+					chapter.failureReportedAt = null;
 					return chapter;
 				}),
 			),

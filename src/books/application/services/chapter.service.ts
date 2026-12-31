@@ -194,6 +194,8 @@ export class ChapterService {
 			);
 		}
 		chapter.scrapingStatus = ScrapingStatus.PROCESS;
+		chapter.retries = 0;
+		chapter.failureReportedAt = null;
 		await this.chapterRepository.save(chapter);
 		this.eventEmitter.emit('chapters.updated', chapter);
 		this.eventEmitter.emit(
@@ -324,6 +326,8 @@ export class ChapterService {
 		});
 		for (const chapter of chapters) {
 			chapter.scrapingStatus = ScrapingStatus.PROCESS;
+			chapter.retries = 0;
+			chapter.failureReportedAt = null;
 		}
 		await this.chapterRepository.save(chapters);
 		this.eventEmitter.emit('chapters.updated', chapters);
