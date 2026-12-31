@@ -18,8 +18,41 @@ npm run build && npm run typeorm -- schema:log
 ```
 
 - O MySQL não desfaz DDL quando uma migration falha no meio. Prefira uma mudança por migration.
-- Correções de dados que dependem do código, como conferir arquivos no storage, são migrations de dados: veja `src/infrastructure/data-migrations/`.
 - Os `.sql` de `database/migrations/` são histórico: a maioria não roda no schema atual. Não adicione novos.
+
+## Transformar ou corrigir dados
+
+Uma migration também pode corrigir dados: um script TypeScript que roda uma vez, no início do deploy, antes de a API atender. Crie o arquivo em branco e escreva o `up`:
+
+```bash
+npm run migration:create -- src/infrastructure/database/migrations/NormalizaTitulos
+```
+
+```ts
+export class NormalizaTitulos1798800000000 implements MigrationInterface {
+	public async up(queryRunner: QueryRunner): Promise<void> {
+		const books: { id: string; title: string }[] = await queryRunner.query(
+			'SELECT id, title FROM books',
+		);
+		for (const book of books) {
+			const title = book.title.trim().replace(/\s+/g, ' ');
+			if (title === book.title) continue;
+			await queryRunner.query('UPDATE books SET title = ? WHERE id = ?', [
+				title,
+				book.id,
+			]);
+		}
+	}
+
+	public async down(): Promise<void> {
+		throw new Error('The original titles are not kept');
+	}
+}
+```
+
+- Se ela falhar, os dados voltam ao que eram e a API não sobe. Isso não vale se a mesma migration também alterar tabelas.
+- Não importe entidades nem serviços: eles mudam, e a migration precisa continuar funcionando num banco novo.
+- Se precisar de serviços da API, como o storage, ou demorar muito, use uma migration de dados em segundo plano: veja `src/infrastructure/data-migrations/`.
 
 ## Arquivos
 

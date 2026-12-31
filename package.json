@@ -11,6 +11,7 @@
 		"start:debug": "nest start --debug --watch",
 		"start:prod": "node dist/main",
 		"typeorm": "node --env-file-if-exists=.env node_modules/typeorm/cli.js -d dist/infrastructure/database/data-source.js",
+		"migration:create": "node node_modules/typeorm/cli.js migration:create",
 		"migration:generate": "npm run build && npm run typeorm -- migration:generate",
 		"migration:show": "npm run build && npm run typeorm -- migration:show",
 		"migration:revert": "npm run build && npm run typeorm -- migration:revert",
