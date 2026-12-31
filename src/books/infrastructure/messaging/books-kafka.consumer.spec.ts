@@ -27,8 +27,14 @@ describe('BooksKafkaConsumer', () => {
 	let coverRepositoryMock: any;
 	let redisServiceMock: any;
 	let redisClientMock: any;
-	let chapterEntityRepositoryMock: { findOne: jest.Mock; update: jest.Mock };
-	let pageEntityRepositoryMock: { delete: jest.Mock; save: jest.Mock };
+	let chapterEntityRepositoryMock: Record<
+		'findOne' | 'save' | 'update',
+		jest.Mock
+	>;
+	let pageEntityRepositoryMock: Record<
+		'find' | 'create' | 'delete' | 'save',
+		jest.Mock
+	>;
 	let eventEmitterMock: { emit: jest.Mock };
 
 	const kafkaMessage = (payload: unknown) =>
@@ -52,9 +58,15 @@ describe('BooksKafkaConsumer', () => {
 
 		chapterEntityRepositoryMock = {
 			findOne: jest.fn(),
+			save: jest.fn(),
 			update: jest.fn().mockResolvedValue({ affected: 1 }),
 		};
-		pageEntityRepositoryMock = { delete: jest.fn(), save: jest.fn() };
+		pageEntityRepositoryMock = {
+			find: jest.fn(),
+			create: jest.fn((page) => page),
+			delete: jest.fn(),
+			save: jest.fn(),
+		};
 		eventEmitterMock = { emit: jest.fn() };
 
 		const module: TestingModule = await Test.createTestingModule({
@@ -234,6 +246,73 @@ describe('BooksKafkaConsumer', () => {
 		});
 	});
 
+	describe('chapter pages', () => {
+		const storedPages = () => [
+			{ id: 1, index: 1, path: 'ab/old-1.webp', metadata: null },
+			{ id: 2, index: 2, path: 'ab/old-2.webp', metadata: null },
+		];
+		let chapter: { id: string; scrapingStatus: ScrapingStatus };
+
+		beforeEach(() => {
+			chapter = {
+				id: 'chapter-1',
+				scrapingStatus: ScrapingStatus.PROCESS,
+			};
+			chapterEntityRepositoryMock.findOne.mockResolvedValue(chapter);
+			pageEntityRepositoryMock.find.mockResolvedValue(storedPages());
+		});
+
+		it('leaves status and pages unchanged when the images are not stored yet', async () => {
+			const finalize = jest.spyOn(
+				ChapterScrapingSharedService.prototype,
+				'finalizeChapterScraping',
+			);
+
+			await consumer.handleChapterPagesExtracted([
+				kafkaMessage({
+					chapterId: 'chapter-1',
+					images: [
+						{ originalUrl: 'https://example.com/1.jpg', path: '' },
+					],
+				}),
+			]);
+
+			expect(finalize).not.toHaveBeenCalled();
+			expect(chapter.scrapingStatus).toBe(ScrapingStatus.PROCESS);
+			expect(chapterEntityRepositoryMock.save).not.toHaveBeenCalled();
+			expect(pageEntityRepositoryMock.delete).not.toHaveBeenCalled();
+			expect(pageEntityRepositoryMock.save).not.toHaveBeenCalled();
+		});
+
+		it('replaces the pages and makes the chapter READY when scraping completes', async () => {
+			await consumer.handleChapterScrapingCompleted([
+				kafkaMessage({
+					chapterId: 'chapter-1',
+					images: [
+						{
+							originalUrl: 'https://example.com/1.jpg',
+							path: 'processing/new-1.webp',
+						},
+					],
+				}),
+			]);
+
+			expect(pageEntityRepositoryMock.delete).toHaveBeenCalledWith({
+				chapter: { id: 'chapter-1' },
+			});
+			expect(pageEntityRepositoryMock.save).toHaveBeenCalledWith([
+				expect.objectContaining({
+					index: 1,
+					path: 'processing/new-1.webp',
+				}),
+			]);
+			expect(chapterEntityRepositoryMock.save).toHaveBeenCalledWith(
+				expect.objectContaining({
+					scrapingStatus: ScrapingStatus.READY,
+				}),
+			);
+		});
+	});
 	it.each([
 		['handleChapterScrapingFailed', 'scraping.chapter.failed'],
 		['handleBookScrapingFailed', 'scraping.book.failed'],
