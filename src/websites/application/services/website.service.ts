@@ -1,3 +1,4 @@
+import { toWebsiteHost } from '@common/utils/url.utils';
 import {
 	BadGatewayException,
 	GatewayTimeoutException,
@@ -33,6 +34,9 @@ const SCRIPT_TEST_TOPIC = 'scraping.test';
  * esperas fixas da página. O restante cobre a espera por outro teste na fila.
  */
 const SCRIPT_TEST_TIMEOUT_MS = 180_000;
+
+const CHAPTER_LIST_ERROR =
+	'Capítulos são obrigatórios: uma lista (array), ou um objeto com uma lista por idioma';
 
 @Injectable()
 export class WebsiteService implements OnApplicationBootstrap {
@@ -115,14 +119,14 @@ export class WebsiteService implements OnApplicationBootstrap {
 			const data = result as Record<string, unknown>;
 			if (!data.title || typeof data.title !== 'string')
 				errors.push('Título (string) é obrigatório');
-			if (!Array.isArray(data.chapters))
-				errors.push('Lista de capítulos (array) é obrigatória');
+			if (!this.isChapterList(data.chapters))
+				errors.push(CHAPTER_LIST_ERROR);
 			if (!Array.isArray(data.covers))
 				errors.push('Lista de capas (array) é obrigatória');
 		} else if (context === 'UPDATE_BOOK') {
 			const data = result as Record<string, unknown>;
-			if (!Array.isArray(data.chapters))
-				errors.push('Lista de capítulos (array) é obrigatória');
+			if (!this.isChapterList(data.chapters))
+				errors.push(CHAPTER_LIST_ERROR);
 		} else if (context === 'PAGES') {
 			if (!Array.isArray(result))
 				errors.push('O script de páginas deve retornar um array');
@@ -133,6 +137,13 @@ export class WebsiteService implements OnApplicationBootstrap {
 			errors,
 			result,
 		};
+	}
+
+	/** Chapters come as a list, or as one list per language code. */
+	private isChapterList(chapters: unknown): boolean {
+		if (Array.isArray(chapters)) return true;
+		if (!chapters || typeof chapters !== 'object') return false;
+		return Object.values(chapters).every(Array.isArray);
 	}
 
 	async registerWebsite(dto: RegisterWebSiteDto): Promise<Website> {
@@ -156,8 +167,12 @@ export class WebsiteService implements OnApplicationBootstrap {
 		return website;
 	}
 
-	async getByUrl(url: string): Promise<Website | null> {
-		return this.websiteRepository.findByUrl(url);
+	/** Finds the website of a host; falls back to the host without `www.`. */
+	async getByUrl(host: string): Promise<Website | null> {
+		const website = await this.websiteRepository.findByUrl(host);
+		const bareHost = toWebsiteHost(host);
+		if (website || bareHost === host) return website;
+		return this.websiteRepository.findByUrl(bareHost);
 	}
 
 	async update(id: string, dto: UpdateWebsiteDto): Promise<Website> {
