@@ -71,4 +71,48 @@ describe('TypeOrmCoverRepositoryAdapter', () => {
 			expect(mockQueryBuilder.getMany).toHaveBeenCalled();
 		});
 	});
+
+	describe('updateBatch', () => {
+		it('matches legacy books/-prefixed cover URLs and normalizes them on backfill completion', async () => {
+			const legacyCover = {
+				id: 'cover-1',
+				url: 'books/ab/uuid.webp',
+			} as InfrastructureCover;
+			mockRepository.find.mockResolvedValue([legacyCover]);
+
+			const variants = [
+				{
+					width: 300,
+					path: 'ab/uuid_w300.webp',
+					metadata: { width: 300, height: 450, sizeBytes: 1024 },
+				},
+			];
+
+			await adapter.updateBatch([
+				{
+					oldPath: 'ab/uuid.webp',
+					newPath: 'ab/uuid.webp',
+					metadata: { width: 800, height: 1200, pHash: 'abc' },
+					variants,
+				},
+			]);
+
+			expect(mockRepository.find).toHaveBeenCalledWith(
+				expect.objectContaining({
+					where: [
+						{
+							url: expect.objectContaining({
+								_value: ['ab/uuid.webp', 'books/ab/uuid.webp'],
+							}),
+						},
+					],
+				}),
+			);
+			expect(mockRepository.update).toHaveBeenCalledWith('cover-1', {
+				url: 'ab/uuid.webp',
+				metadata: { width: 800, height: 1200, pHash: 'abc' },
+				variants,
+			});
+		});
+	});
 });

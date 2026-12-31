@@ -169,7 +169,13 @@ export class TypeOrmCoverRepositoryAdapter implements ICoverRepository {
 			variants?: ImageVariant[];
 		}[],
 	): Promise<void> {
-		const oldPaths = updates.map((u) => u.oldPath);
+		// Legacy rows store url with the "books/" bucket prefix while backfill events strip it.
+		const oldPaths = updates.flatMap((u) =>
+			u.oldPath.startsWith('processing/') ||
+			u.oldPath.startsWith('books/')
+				? [u.oldPath]
+				: [u.oldPath, `books/${u.oldPath}`],
+		);
 		const originalUrls = updates
 			.map((u) => u.originalUrl)
 			.filter(Boolean) as string[];
@@ -188,7 +194,8 @@ export class TypeOrmCoverRepositoryAdapter implements ICoverRepository {
 			const update = updates.find(
 				(u) =>
 					(u.originalUrl && u.originalUrl === cover.originalUrl) ||
-					u.oldPath === cover.url,
+					u.oldPath === cover.url ||
+					`books/${u.oldPath}` === cover.url,
 			);
 			if (update) {
 				await this.repository.update(cover.id, {

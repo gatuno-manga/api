@@ -104,7 +104,13 @@ export class TypeOrmPageRepositoryAdapter implements IPageRepository {
 			parts?: PageImage[];
 		}[],
 	): Promise<void> {
-		const oldPaths = updates.map((u) => u.oldPath);
+		// Legacy rows store path with the "books/" bucket prefix while backfill events strip it.
+		const oldPaths = updates.flatMap((u) =>
+			u.oldPath.startsWith('processing/') ||
+			u.oldPath.startsWith('books/')
+				? [u.oldPath]
+				: [u.oldPath, `books/${u.oldPath}`],
+		);
 		const pages = await this.repository.find({
 			where: {
 				path: In(oldPaths),
@@ -114,7 +120,11 @@ export class TypeOrmPageRepositoryAdapter implements IPageRepository {
 		});
 
 		for (const page of pages) {
-			const update = updates.find((u) => u.oldPath === page.path);
+			const update = updates.find(
+				(u) =>
+					u.oldPath === page.path ||
+					`books/${u.oldPath}` === page.path,
+			);
 			if (update?.parts) {
 				await this.expandPage(page, update.parts);
 				continue;
