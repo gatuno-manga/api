@@ -325,6 +325,31 @@ describe('BooksKafkaConsumer', () => {
 				}),
 			);
 		});
+
+		it('fails the chapter and keeps its pages when scraping completes with no images', async () => {
+			await consumer.handleChapterScrapingCompleted([
+				kafkaMessage({ chapterId: 'chapter-1', images: [] }),
+			]);
+
+			expect(pageEntityRepositoryMock.delete).not.toHaveBeenCalled();
+			expect(pageEntityRepositoryMock.save).not.toHaveBeenCalled();
+			expect(chapterEntityRepositoryMock.save).not.toHaveBeenCalled();
+			expect(chapterEntityRepositoryMock.update).toHaveBeenCalledWith(
+				expect.objectContaining({ id: 'chapter-1' }),
+				{ scrapingStatus: ScrapingStatus.ERROR },
+			);
+			expect(eventEmitterMock.emit).toHaveBeenCalledTimes(1);
+			expect(eventEmitterMock.emit).toHaveBeenCalledWith(
+				BookEvents.SCRAPING_FAILED,
+				expect.objectContaining({
+					chapterId: 'chapter-1',
+					error: expect.stringMatching(/nenhuma imagem/i),
+				}),
+			);
+			expect(redisClientMock.del).toHaveBeenCalledWith(
+				'lock:scraping:chapter:chapter-1',
+			);
+		});
 	});
 
 	describe('handleNewBookScrapingCompleted', () => {

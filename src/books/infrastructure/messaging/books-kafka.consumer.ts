@@ -367,6 +367,18 @@ export class BooksKafkaConsumer {
 			}
 
 			try {
+				if (pages.length === 0) {
+					const reason = 'Nenhuma imagem encontrada no capítulo';
+					this.logger.error(
+						`Scraping do capítulo ${chapterId} falhou: ${reason}`,
+					);
+					await this.chapterScrapingShared.failChapterScraping(
+						chapterId,
+						reason,
+					);
+					continue;
+				}
+
 				await this.chapterScrapingShared.finalizeChapterScraping(
 					chapterId,
 					pages,
