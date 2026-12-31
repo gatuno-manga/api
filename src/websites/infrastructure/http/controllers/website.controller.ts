@@ -12,6 +12,7 @@ import {
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import { RegisterWebSiteDto } from '@websites/application/dto/register-website.dto';
+import { TestScriptDto } from '@websites/application/dto/test-script.dto';
 import { UpdateWebsiteDto } from '@websites/application/dto/update-website.dto';
 import { WebsiteService } from '@websites/application/services/website.service';
 import { JwtAuthGuard } from 'src/auth/infrastructure/framework/jwt-auth.guard';
@@ -70,18 +71,8 @@ export class WebsiteController {
 	@Post('test-script')
 	@Permissions(PermissionsEnum.WEBSITES_MANAGE_INTERNAL)
 	@Throttle({ short: { limit: 10, ttl: 60000 } }) // 10 req/min
-	async testScript(
-		@Body('targetUrl') targetUrl: string,
-		@Body('script') script: string,
-		@Body('context') context?: 'NEW_BOOK' | 'UPDATE_BOOK' | 'PAGES',
-		@Body('useFlareSolverr') useFlareSolverr?: boolean,
-	) {
-		return this.websiteService.testScript(
-			targetUrl,
-			script,
-			context,
-			useFlareSolverr,
-		);
+	async testScript(@Body() dto: TestScriptDto) {
+		return this.websiteService.testScript(dto);
 	}
 
 	@Delete(':id')

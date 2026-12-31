@@ -9,6 +9,10 @@ import {
 } from '@nestjs/common';
 import { ClientKafka } from '@nestjs/microservices';
 import { RegisterWebSiteDto } from '@websites/application/dto/register-website.dto';
+import {
+	ScriptTestContext,
+	TestScriptDto,
+} from '@websites/application/dto/test-script.dto';
 import { UpdateWebsiteDto } from '@websites/application/dto/update-website.dto';
 import {
 	IWebsiteCache,
@@ -62,29 +66,18 @@ export class WebsiteService implements OnApplicationBootstrap {
 		}
 	}
 
-	async testScript(
-		targetUrl: string,
-		script: string,
-		context?: 'NEW_BOOK' | 'UPDATE_BOOK' | 'PAGES',
-		useFlareSolverr = false,
-	): Promise<unknown> {
-		const payload = {
-			targetUrl,
-			script,
-			useFlareSolverr,
-		};
+	async testScript(dto: TestScriptDto): Promise<unknown> {
+		const result = await this.requestScriptTest(dto);
 
-		const result = await this.requestScriptTest(payload);
-
-		if (context) {
-			return this.validateScriptResult(result, context);
+		if (dto.context) {
+			return this.validateScriptResult(result, dto.context);
 		}
 
 		return { isValid: true, result };
 	}
 
 	private async requestScriptTest(
-		payload: Record<string, unknown>,
+		payload: TestScriptDto,
 	): Promise<Record<string, unknown>> {
 		try {
 			return await lastValueFrom(
@@ -106,7 +99,7 @@ export class WebsiteService implements OnApplicationBootstrap {
 
 	private validateScriptResult(
 		result: Record<string, unknown> | unknown[],
-		context: 'NEW_BOOK' | 'UPDATE_BOOK' | 'PAGES',
+		context: ScriptTestContext,
 	) {
 		const errors: string[] = [];
 
