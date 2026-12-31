@@ -44,6 +44,7 @@ import { CurrentUserDto } from 'src/auth/application/dto/current-user.dto';
 import { GqlCurrentUser } from 'src/auth/infrastructure/framework/gql-current-user.decorator';
 import { OptionalGqlJwtAuthGuard } from 'src/auth/infrastructure/framework/optional-gql-jwt-auth.guard';
 import { findSmallestVariant } from 'src/common/domain/value-objects/image-variant.vo';
+import { GraphQLCacheInterceptor } from 'src/common/interceptors/graphql-cache.interceptor';
 import { UserAwareCacheInterceptor } from 'src/common/interceptors/user-aware-cache.interceptor';
 import { CursorPageDto } from 'src/common/pagination/cursor-page.dto';
 import { PageDto } from 'src/common/pagination/page.dto';
@@ -77,8 +78,8 @@ export class BookResolver {
 
 	@Query(() => PaginatedBookResponseModel, { name: 'books' })
 	@UseGuards(OptionalGqlJwtAuthGuard)
-	@UseInterceptors(UserAwareCacheInterceptor)
-	@CacheTTL(180)
+	@UseInterceptors(GraphQLCacheInterceptor)
+	@CacheTTL(180_000)
 	async getBooks(
 		@Args('filter', { type: () => BookFilterInput, nullable: true })
 		filter?: BookFilterInput,
@@ -144,6 +145,17 @@ export class BookResolver {
 		return {
 			...book,
 		};
+	}
+
+	// The cache hands dates back as strings, which the Date scalar turns into null.
+	@ResolveField(() => Date, { name: 'createdAt' })
+	getBookCreatedAt(@Parent() book: BookModel): Date {
+		return new Date(book.createdAt);
+	}
+
+	@ResolveField(() => Date, { name: 'updatedAt' })
+	getBookUpdatedAt(@Parent() book: BookModel): Date {
+		return new Date(book.updatedAt);
 	}
 
 	@ResolveField(() => [AuthorModel], { name: 'authors' })
