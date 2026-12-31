@@ -18,10 +18,11 @@ describe('Reading progress stamp (e2e)', () => {
 	let token: string;
 	let userId: string;
 	const bookId = uuidv7();
-	const chapterIds = Array.from({ length: 9 }, () => uuidv7());
+	const chapterIds = Array.from({ length: 10 }, () => uuidv7());
 	const [growId, pullId, raceId, deleteId] = chapterIds;
 	const fitIds = chapterIds.slice(4, 7);
-	const hiddenIds = chapterIds.slice(7);
+	const hiddenIds = chapterIds.slice(7, 9);
+	const erasedId = chapterIds[9];
 	const deletedBookId = uuidv7();
 	const orphanId = uuidv7();
 
@@ -260,6 +261,24 @@ describe('Reading progress stamp (e2e)', () => {
 				chapterId: changedElsewhere,
 				pageIndex: 7,
 			}),
+		);
+	});
+
+	it('brings a delete to a full sync that sends no progress', async () => {
+		const { progress } = await push(erasedId, 1);
+
+		await auth(
+			request(server()).delete(
+				`/api/users/me/reading-progress/chapter/${erasedId}`,
+			),
+		);
+		const response = await auth(request(server()).post('/api/sync')).send({
+			lastSyncAt: progress.updatedAt,
+		});
+
+		expect(response.status).toBe(201);
+		expect(response.body.readingProgress.synced).toContainEqual(
+			expect.objectContaining({ chapterId: erasedId, deleted: true }),
 		);
 	});
 

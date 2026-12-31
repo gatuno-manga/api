@@ -1,20 +1,25 @@
 import { ProcessSyncUseCase } from './process-sync.use-case';
 
 describe('ProcessSyncUseCase', () => {
-	const stamp = new Date('2026-01-01T10:00:00.500Z');
+	const synced = { synced: [], results: [], cursor: null };
 	const services = {
-		getAllProgress: jest.fn().mockResolvedValue([{ updatedAt: stamp }]),
+		syncProgress: jest.fn().mockResolvedValue(synced),
 		getSavedPages: jest.fn().mockResolvedValue([]),
 	};
 	const useCase = new ProcessSyncUseCase({ get: () => services } as never);
 
-	it('adds results and cursor when no reading progress is sent', async () => {
-		const result = await useCase.execute({ userId: 'user-1' } as never, {});
+	// Its cursor moves past the deletes, so they have to come in the answer.
+	it('pulls the progress, deletes included, when none is sent', async () => {
+		const lastSyncAt = '2026-01-01T10:00:00.500Z';
 
-		expect(result.readingProgress).toMatchObject({
-			results: [],
-			cursor: stamp,
-			lastSyncAt: result.syncedAt,
+		const result = await useCase.execute({ userId: 'user-1' } as never, {
+			lastSyncAt,
 		});
+
+		expect(services.syncProgress).toHaveBeenCalledWith('user-1', {
+			progress: [],
+			lastSyncAt: new Date(lastSyncAt),
+		});
+		expect(result.readingProgress).toBe(synced);
 	});
 });
