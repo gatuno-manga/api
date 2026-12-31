@@ -2,7 +2,7 @@ import { Chapter as DomainChapter } from '@books/domain/entities/chapter';
 import { Chapter as InfrastructureChapter } from '@books/infrastructure/database/entities/chapter.entity';
 import { Test, type TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { EntityManager, Repository } from 'typeorm';
 import { TypeOrmChapterRepositoryAdapter } from './typeorm-chapter-repository.adapter';
 
 describe('TypeOrmChapterRepositoryAdapter', () => {
@@ -79,6 +79,50 @@ describe('TypeOrmChapterRepositoryAdapter', () => {
 				where: { id: '1' },
 				relations: undefined,
 			});
+		});
+	});
+
+	describe('updateLocked', () => {
+		const locked = { id: '1', content: 'stored' } as InfrastructureChapter;
+		const lockedRepository = { findOne: jest.fn(), update: jest.fn() };
+		const manager = { getRepository: () => lockedRepository };
+		const locking = new TypeOrmChapterRepositoryAdapter({
+			manager: {
+				transaction: (run: (manager: unknown) => unknown) =>
+					run(manager),
+			} as unknown as EntityManager,
+		} as Repository<InfrastructureChapter>);
+
+		// Read without the lock, the text could change before it is written.
+		it('decides on the chapter it locked and writes in the same transaction', async () => {
+			lockedRepository.findOne.mockResolvedValue(locked);
+			const change = jest.fn(() => ({ content: 'new' }));
+
+			await locking.updateLocked('1', change);
+
+			expect(lockedRepository.findOne).toHaveBeenNthCalledWith(
+				1,
+				expect.objectContaining({
+					where: { id: '1' },
+					lock: { mode: 'pessimistic_write' },
+				}),
+			);
+			expect(change).toHaveBeenCalledWith(
+				expect.objectContaining({ content: 'stored' }),
+			);
+			expect(lockedRepository.update).toHaveBeenCalledWith('1', {
+				content: 'new',
+			});
+		});
+
+		it.each([
+			['there is nothing to change', locked],
+			['the chapter does not exist', null],
+		])('writes nothing when %s', async (_, chapter) => {
+			lockedRepository.findOne.mockResolvedValue(chapter);
+
+			expect(await locking.updateLocked('1', () => null)).toBeNull();
+			expect(lockedRepository.update).not.toHaveBeenCalled();
 		});
 	});
 

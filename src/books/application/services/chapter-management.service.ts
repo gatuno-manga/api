@@ -5,6 +5,7 @@ import { OrderChaptersDto } from '@books/application/dto/order-chapters.dto';
 import { UpdateChapterDto } from '@books/application/dto/update-chapter.dto';
 import { IBookRepository } from '@books/application/ports/book-repository.interface';
 import { IChapterRepository } from '@books/application/ports/chapter-repository.interface';
+import { ChapterTextSanitizerService } from '@books/application/services/chapter-text-sanitizer.service';
 import { BookEvents } from '@books/domain/constants/events.constant';
 import { Book } from '@books/domain/entities/book';
 import { Chapter } from '@books/domain/entities/chapter';
@@ -34,6 +35,7 @@ export class ChapterManagementService {
 		private readonly eventEmitter: EventEmitter2,
 		@InjectQueue('text-processing-queue')
 		private readonly textProcessingQueue: Queue,
+		private readonly textSanitizer: ChapterTextSanitizerService,
 	) {}
 
 	async createChapter(
@@ -120,11 +122,18 @@ export class ChapterManagementService {
 			}
 		}
 
+		const contentFormat = dto.format || ContentFormat.MARKDOWN;
 		const chapter = this.chapterRepository.create({
 			title: dto.title,
 			index: dto.index,
-			content: dto.content,
-			contentFormat: dto.format || ContentFormat.MARKDOWN,
+			content:
+				dto.content &&
+				this.textSanitizer.sanitize(
+					dto.content,
+					contentFormat,
+					dto.index,
+				),
+			contentFormat,
 			contentType: ContentType.TEXT,
 			book: { id: bookId } as Book,
 			scrapingStatus: ScrapingStatus.READY,
@@ -151,37 +160,55 @@ export class ChapterManagementService {
 	}
 
 	async updateChapter(id: string, dto: UpdateChapterDto): Promise<Chapter> {
-		const chapter = await this.chapterRepository.findById(id, ['book']);
-		if (!chapter) {
+		const savedChapter = await this.chapterRepository.updateLocked(
+			id,
+			(chapter) => ({
+				title: dto.title,
+				index: dto.index,
+				...this.changeText(chapter, dto),
+			}),
+		);
+		if (!savedChapter) {
 			throw new NotFoundException(`Chapter with ID ${id} not found`);
 		}
-
-		const updatedChapter = this.chapterRepository.merge(chapter, {
-			title: dto.title,
-			originalUrl: dto.url,
-			index: dto.index,
-			content: dto.content,
-			contentFormat: dto.format,
-			specificSelector: dto.specificSelector,
-		});
-		const savedChapter = await this.chapterRepository.save(updatedChapter);
+		// The driver reads the decimal column as a string.
+		savedChapter.index = dto.index;
+		if (savedChapter.book) {
+			await this.bookRepository.touch(savedChapter.book.id);
+		}
 
 		// Se o conteúdo mudou, reprocessa
-		if (dto.content || dto.url) {
+		if (dto.content || dto.format || dto.url) {
 			await this.textProcessingQueue.add('process-text', {
 				entityId: savedChapter.id,
 				bookId: savedChapter.book?.id,
 				source: 'CHAPTER',
-				format:
-					savedChapter.contentFormat ||
-					dto.format ||
-					ContentFormat.MARKDOWN,
+				format: savedChapter.contentFormat || ContentFormat.MARKDOWN,
 			});
 		}
 
 		this.eventEmitter.emit(BookEvents.CHAPTERS_UPDATED, savedChapter);
 
 		return savedChapter;
+	}
+
+	/**
+	 * Text and format go together: a write of only one of them could pair, with
+	 * the `html` of another request, a text that was not sanitized.
+	 */
+	private changeText(
+		{ content, contentFormat }: Chapter,
+		dto: UpdateChapterDto,
+	): Partial<Chapter> {
+		if (dto.content === undefined && dto.format === undefined) return {};
+
+		const format = dto.format ?? contentFormat ?? ContentFormat.MARKDOWN;
+		const text = dto.content === undefined ? content : dto.content;
+		return {
+			content:
+				text && this.textSanitizer.sanitize(text, format, dto.index),
+			contentFormat: format,
+		};
 	}
 
 	async updateChapters(

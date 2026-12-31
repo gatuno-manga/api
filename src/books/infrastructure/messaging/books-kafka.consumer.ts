@@ -140,6 +140,11 @@ interface TextMirroringCompletedPayload {
 	urlMap: Record<string, string>;
 }
 
+type MirrorText = (
+	content: string | null,
+	format?: ContentFormat | null,
+) => { content: string } | null;
+
 @Controller()
 export class BooksKafkaConsumer {
 	private readonly logger = new Logger(BooksKafkaConsumer.name);
@@ -708,22 +713,6 @@ export class BooksKafkaConsumer {
 			const { entityId, source, format, urlMap } = data;
 
 			try {
-				let content = '';
-
-				if (source === 'CHAPTER') {
-					const chapter =
-						await this.chapterRepository.findById(entityId);
-					if (!chapter) continue;
-					content = chapter.content || '';
-				} else if (source === 'COMMENT') {
-					const comment =
-						await this.commentRepository.findById(entityId);
-					if (!comment) continue;
-					content = comment.content || '';
-				}
-
-				if (!content) continue;
-
 				const internalUrlMap = new Map<string, string>();
 				for (const [originalUrl, rawPath] of Object.entries(urlMap)) {
 					// O file-processor apaga o arquivo de "processing/" ao concluir
@@ -735,27 +724,22 @@ export class BooksKafkaConsumer {
 					internalUrlMap.set(originalUrl, internalUrl);
 				}
 
-				const updatedContent = this.replaceMirroredUrls(
-					content,
-					format,
-					internalUrlMap,
-				);
+				const mirror: MirrorText = (content, currentFormat) =>
+					this.mirrorText(
+						content,
+						currentFormat ?? format,
+						internalUrlMap,
+					);
+				const isUpdated =
+					source === 'CHAPTER'
+						? await this.mirrorChapter(entityId, mirror)
+						: await this.mirrorComment(entityId, mirror);
 
-				if (updatedContent === content) {
+				if (!isUpdated) {
 					this.logger.warn(
 						`Nenhuma URL de imagem substituída em ${source}: ${entityId}`,
 					);
 					continue;
-				}
-
-				if (source === 'CHAPTER') {
-					await this.chapterRepository.update(entityId, {
-						content: updatedContent,
-					});
-				} else if (source === 'COMMENT') {
-					await this.commentRepository.update(entityId, {
-						content: updatedContent,
-					});
 				}
 
 				this.logger.log(
@@ -767,6 +751,41 @@ export class BooksKafkaConsumer {
 				);
 			}
 		}
+	}
+
+	private async mirrorChapter(
+		id: string,
+		mirror: MirrorText,
+	): Promise<boolean> {
+		const chapter = await this.chapterRepository.updateLocked(
+			id,
+			// The format may have changed since the request: replaced as
+			// Markdown, sanitized HTML could gain an attribute.
+			({ content, contentFormat }) => mirror(content, contentFormat),
+		);
+		return chapter !== null;
+	}
+
+	private async mirrorComment(
+		id: string,
+		mirror: MirrorText,
+	): Promise<boolean> {
+		const comment = await this.commentRepository.findById(id);
+		const change = mirror(comment?.content ?? null);
+		if (!change) return false;
+		await this.commentRepository.update(id, change);
+		return true;
+	}
+
+	/** Answers `null` when no URL of the text was mirrored. */
+	private mirrorText(
+		content: string | null,
+		format: ContentFormat,
+		urls: ReadonlyMap<string, string>,
+	): { content: string } | null {
+		if (!content) return null;
+		const mirrored = this.replaceMirroredUrls(content, format, urls);
+		return mirrored === content ? null : { content: mirrored };
 	}
 
 	private replaceMirroredUrls(

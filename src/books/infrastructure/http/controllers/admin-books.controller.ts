@@ -164,7 +164,14 @@ export class AdminBooksController {
 	@ApiDocsUpdateChaptersBatch()
 	updateChapter(
 		@Param('idBook') idBook: string,
-		@Body() dto: UpdateChapterDto[],
+		@Body(
+			new ParseArrayPipe({
+				items: UpdateChapterDto,
+				whitelist: true,
+				forbidNonWhitelisted: true,
+			}),
+		)
+		dto: UpdateChapterDto[],
 	) {
 		return this.booksService.updateChapter(idBook, dto);
 	}

@@ -14,16 +14,28 @@ describe('TextProcessingProcessor', () => {
 	};
 
 	const process = async (entity: object, source = 'CHAPTER') => {
-		const repository = {
-			// TypeORM only loads the book when the relation is asked for.
-			findOne: async ({ relations = [] }: { relations?: string[] }) => ({
-				...entity,
-				...(relations.includes('book') ? {} : { book: undefined }),
-			}),
+		const chapters = {
+			// TypeORM only loads the book when the relation is asked for, and a
+			// replica may not have the text that was just written.
+			find: async ({
+				relations = [],
+				comment,
+			}: { relations?: string[]; comment?: string }) =>
+				comment === 'force_master'
+					? [
+							{
+								...entity,
+								...(relations.includes('book')
+									? {}
+									: { book: undefined }),
+							},
+						]
+					: [],
 		} as never;
+		const comments = { findOne: async () => entity } as never;
 		const processor = new TextProcessingProcessor(
-			repository,
-			repository,
+			chapters,
+			comments,
 			{ emit } as never,
 			{ rustfsPublicUrl: 'https://files.gatuno.test' } as never,
 			{} as never,
