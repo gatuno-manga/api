@@ -43,6 +43,7 @@ import {
 import { CurrentUserDto } from 'src/auth/application/dto/current-user.dto';
 import { GqlCurrentUser } from 'src/auth/infrastructure/framework/gql-current-user.decorator';
 import { OptionalGqlJwtAuthGuard } from 'src/auth/infrastructure/framework/optional-gql-jwt-auth.guard';
+import { findSmallestVariant } from 'src/common/domain/value-objects/image-variant.vo';
 import { UserAwareCacheInterceptor } from 'src/common/interceptors/user-aware-cache.interceptor';
 import { CursorPageDto } from 'src/common/pagination/cursor-page.dto';
 import { PageDto } from 'src/common/pagination/page.dto';
@@ -251,6 +252,8 @@ export class BookResolver {
 		return (covers || []).map((cover) => ({
 			id: cover.id,
 			url: cover.url,
+			thumbnailUrl:
+				findSmallestVariant(cover.variants)?.path ?? cover.url,
 			isMain: cover.selected,
 			metadata: cover.metadata as ImageMetadataModel,
 		}));

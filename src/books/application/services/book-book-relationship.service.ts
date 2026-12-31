@@ -23,6 +23,7 @@ import {
 	NotFoundException,
 } from '@nestjs/common';
 import { ImageMetadata } from 'src/common/domain/value-objects/image-metadata.vo';
+import { findSmallestVariant } from 'src/common/domain/value-objects/image-variant.vo';
 import { StorageBucket } from 'src/common/enum/storage-bucket.enum';
 import { CursorPageDto } from 'src/common/pagination/cursor-page.dto';
 import {
@@ -201,13 +202,15 @@ export class BookBookRelationshipService {
 				relatedBookSource.covers?.find((c) => c.selected) ||
 				relatedBookSource.covers?.[0] ||
 				null;
+			const thumbnail = findSmallestVariant(selectedCover?.variants);
 			const relatedBook = {
 				...relatedBookSource,
 				cover: this.mediaUrlService.resolveUrl(
-					selectedCover?.url || null,
+					thumbnail?.path || selectedCover?.url || null,
 					StorageBucket.BOOKS,
 				),
-				coverMetadata: selectedCover?.metadata || null,
+				coverMetadata:
+					thumbnail?.metadata || selectedCover?.metadata || null,
 			};
 
 			return {

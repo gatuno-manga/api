@@ -12,6 +12,18 @@ export class CoverResolver {
 	resolveUrl(@Parent() cover: CoverModel): string {
 		return this.mediaUrlService.resolveUrl(cover.url, StorageBucket.BOOKS);
 	}
+
+	@ResolveField(() => String, {
+		name: 'thumbnailUrl',
+		description:
+			'Smallest rendition of the cover, or the original while it has none.',
+	})
+	resolveThumbnailUrl(@Parent() cover: CoverModel): string {
+		return this.mediaUrlService.resolveUrl(
+			cover.thumbnailUrl,
+			StorageBucket.BOOKS,
+		);
+	}
 }
 
 @Resolver(() => PageModel)
