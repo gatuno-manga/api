@@ -55,6 +55,7 @@ interface ScrapingBookCompletedPayload {
 	description?: string;
 	authors?: string[];
 	tags?: string[];
+	sensitiveContent?: string[];
 	chapters:
 		| Array<{
 				title: string;
@@ -243,6 +244,7 @@ export class BooksKafkaConsumer {
 					originalUrl: targetUrl ? [targetUrl] : [],
 					authors,
 					tags: data.tags || [],
+					sensitiveContent: data.sensitiveContent || [],
 					chapters,
 					cover: {
 						urlOrigin: targetUrl,

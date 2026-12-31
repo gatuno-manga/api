@@ -480,6 +480,21 @@ describe('BooksKafkaConsumer', () => {
 			);
 		});
 
+		it('forwards sensitiveContent extracted by the script to book creation', async () => {
+			await consumer.handleNewBookScrapingCompleted([
+				kafkaMessage({
+					...scrapedBook,
+					sensitiveContent: ['pornografico'],
+				}),
+			]);
+
+			expect(bookCreationServiceMock.createBook).toHaveBeenCalledWith(
+				expect.objectContaining({
+					sensitiveContent: ['pornografico'],
+				}),
+			);
+		});
+
 		it('names the job when the book cannot be created and goes on with the batch', async () => {
 			bookCreationServiceMock.createBook.mockRejectedValueOnce(
 				new Error('database is down'),
