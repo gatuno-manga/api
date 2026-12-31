@@ -1,3 +1,4 @@
+import { I_BOOK_REPOSITORY } from '@books/application/ports/book-repository.interface';
 import { ContentType } from '@books/domain/enums/content-type.enum';
 import { ScrapingStatus } from '@books/domain/enums/scrapingStatus.enum';
 import { ChapterRead } from '@books/infrastructure/database/entities/chapter-read.entity';
@@ -59,6 +60,7 @@ describe('ChapterService', () => {
 		const qb: Record<string, jest.Mock> = {};
 		for (const method of [
 			'leftJoinAndSelect',
+			'withDeleted',
 			'where',
 			'andWhere',
 			'orderBy',
@@ -106,6 +108,15 @@ describe('ChapterService', () => {
 				},
 				{ provide: EventEmitter2, useValue: { emit: jest.fn() } },
 				UserAccessPolicyService,
+				{
+					provide: I_BOOK_REPOSITORY,
+					useValue: {
+						findById: async (bookId: string) =>
+							storedChapters.find(
+								({ book }) => book.id === bookId,
+							)?.book ?? null,
+					},
+				},
 				{
 					provide: getRepositoryToken(User),
 					useValue: {
@@ -178,6 +189,21 @@ describe('ChapterService', () => {
 				ForbiddenException,
 			);
 			await expect(batchIds()).resolves.toEqual(['chapter-1']);
+		});
+
+		it('refuses the offline sync of the book, before reading its chapters', async () => {
+			chapterRepository.createQueryBuilder.mockReset();
+
+			await expect(
+				service.getOfflineSyncData('book-18'),
+			).rejects.toBeInstanceOf(ForbiddenException);
+			expect(chapterRepository.createQueryBuilder).not.toHaveBeenCalled();
+		});
+
+		it('syncs the book to a user whose limit covers it', async () => {
+			await expect(
+				service.getOfflineSyncData('book-18', undefined, 18, 'user-1'),
+			).resolves.toEqual([]);
 		});
 
 		it('serves it to a user whose limit covers the book', async () => {

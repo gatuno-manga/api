@@ -13,6 +13,8 @@ import {
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import { Response } from 'express';
+import { CurrentUserDto } from 'src/auth/application/dto/current-user.dto';
+import { CurrentUser } from 'src/auth/infrastructure/framework/current-user.decorator';
 import { JwtAuthGuard } from 'src/auth/infrastructure/framework/jwt-auth.guard';
 import { SWAGGER_AUTH_SCHEME } from 'src/common/swagger/swagger-auth.constants';
 import { PermissionsGuard } from 'src/users/application/services/permissions.guard';
@@ -37,11 +39,17 @@ export class ChapterDownloadController {
 		@Param('idChapter') idChapter: string,
 		@Query() query: DownloadChapterQueryDto,
 		@Res({ passthrough: true }) res: Response,
+		@CurrentUser() user: CurrentUserDto,
 	): Promise<StreamableFile> {
 		this.logger.log(`Download request for chapter ${idChapter}`);
 
 		const { file, fileName, contentType } =
-			await this.downloadService.downloadChapter(idChapter, query);
+			await this.downloadService.downloadChapter(
+				idChapter,
+				query,
+				user.maxWeightSensitiveContent,
+				user.userId,
+			);
 
 		// Definir header Content-Disposition para download com nome correto
 		res.set({

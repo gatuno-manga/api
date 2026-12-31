@@ -16,6 +16,7 @@ import { ZipStrategy } from '@books/application/strategies/zip.strategy';
 import { Book } from '@books/infrastructure/database/entities/book.entity';
 import { Chapter } from '@books/infrastructure/database/entities/chapter.entity';
 import {
+	ForbiddenException,
 	Injectable,
 	Logger,
 	NotFoundException,
@@ -23,6 +24,7 @@ import {
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { AppConfigService } from 'src/infrastructure/app-config/app-config.service';
+import { UserAccessPolicyService } from 'src/users/application/use-cases/user-access-policy.service';
 import { In, Repository } from 'typeorm';
 import { DownloadCacheService } from './download-cache.service';
 
@@ -43,6 +45,7 @@ export class DownloadService {
 		private readonly pdfStrategy: PdfStrategy,
 		private readonly pdfsZipStrategy: PdfsZipStrategy,
 		private readonly configService: AppConfigService,
+		private readonly userAccessPolicyService: UserAccessPolicyService,
 	) {
 		// Converter MB para bytes
 		const thresholdMB = this.configService.downloadCacheThresholdMB;
@@ -56,6 +59,8 @@ export class DownloadService {
 	async downloadChapter(
 		chapterId: string,
 		query: DownloadChapterQueryDto,
+		maxWeightSensitiveContent = 0,
+		userId?: string,
 	): Promise<{
 		file: StreamableFile;
 		fileName: string;
@@ -69,11 +74,16 @@ export class DownloadService {
 			relations: ['pages', 'book'],
 		});
 
-		if (!chapter) {
+		if (!chapter?.book) {
 			throw new NotFoundException(
 				`Chapter with id ${chapterId} not found`,
 			);
 		}
+		await this.findAccessibleBook(
+			chapter.book.id,
+			maxWeightSensitiveContent,
+			userId,
+		);
 
 		if (!chapter.pages || chapter.pages.length === 0) {
 			throw new NotFoundException(
@@ -142,6 +152,8 @@ export class DownloadService {
 	async downloadBook(
 		bookId: string,
 		dto: DownloadBookBodyDto,
+		maxWeightSensitiveContent = 0,
+		userId?: string,
 	): Promise<{
 		file: StreamableFile;
 		fileName: string;
@@ -154,13 +166,11 @@ export class DownloadService {
 		);
 
 		// Buscar livro
-		const book = await this.bookRepository.findOne({
-			where: { id: bookId },
-		});
-
-		if (!book) {
-			throw new NotFoundException(`Book with id ${bookId} not found`);
-		}
+		const book = await this.findAccessibleBook(
+			bookId,
+			maxWeightSensitiveContent,
+			userId,
+		);
 
 		// Buscar capítulos (todos ou selecionados)
 		let chapters: Chapter[];
@@ -266,6 +276,34 @@ export class DownloadService {
 			formatKey,
 			fileName,
 		);
+	}
+
+	private async findAccessibleBook(
+		bookId: string,
+		maxWeightSensitiveContent: number,
+		userId?: string,
+	): Promise<Book> {
+		const book = await this.bookRepository.findOne({
+			where: { id: bookId },
+			relations: ['tags', 'sensitiveContent'],
+		});
+
+		if (!book) {
+			throw new NotFoundException(`Book with id ${bookId} not found`);
+		}
+
+		const accessible = await this.userAccessPolicyService.canAccessBook(
+			book,
+			maxWeightSensitiveContent,
+			userId,
+		);
+		if (!accessible) {
+			throw new ForbiddenException(
+				`Book with id ${bookId} is blocked by access policy`,
+			);
+		}
+
+		return book;
 	}
 
 	/**

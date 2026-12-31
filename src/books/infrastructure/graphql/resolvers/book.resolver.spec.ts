@@ -9,6 +9,7 @@ import { CACHE_MANAGER } from '@nestjs/cache-manager';
 import { Test, TestingModule } from '@nestjs/testing';
 import { CurrentUserDto } from 'src/auth/application/dto/current-user.dto';
 import { MediaUrlService } from 'src/common/services/media-url.service';
+import { PermissionsGuard } from 'src/users/application/services/permissions.guard';
 import { BookModel, CoverModel } from '../models/book.model';
 import { PageModel } from '../models/page.model';
 import { BookResolver } from './book.resolver';
@@ -124,7 +125,10 @@ describe('BookResolver', () => {
 					},
 				},
 			],
-		}).compile();
+		})
+			.overrideGuard(PermissionsGuard)
+			.useValue({ canActivate: () => true })
+			.compile();
 
 		resolver = module.get<BookResolver>(BookResolver);
 		dataLoaderService = module.get<BookDataLoaderService>(

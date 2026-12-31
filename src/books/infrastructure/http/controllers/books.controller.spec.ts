@@ -2,6 +2,7 @@ import { I_BOOK_READING_PROGRESS_REPOSITORY } from '@books/application/ports/boo
 import { BooksService } from '@books/application/services/books.service';
 import { CACHE_MANAGER } from '@nestjs/cache-manager';
 import { Test, type TestingModule } from '@nestjs/testing';
+import { CurrentUserDto } from 'src/auth/application/dto/current-user.dto';
 import { PermissionsGuard } from 'src/users/application/services/permissions.guard';
 import { BooksController } from './books.controller';
 
@@ -312,11 +313,16 @@ describe('BooksController', () => {
 				.fn()
 				.mockResolvedValue(mockResult);
 
-			const result = await controller.getOfflineSync(id, query);
+			const result = await controller.getOfflineSync(id, query, {
+				userId: 'user-1',
+				maxWeightSensitiveContent: 5,
+			} as CurrentUserDto);
 
 			expect(booksService.getOfflineSyncData).toHaveBeenCalledWith(
 				id,
 				date,
+				5,
+				'user-1',
 			);
 			expect(result).toEqual(mockResult);
 		});

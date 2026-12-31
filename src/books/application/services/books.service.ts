@@ -215,8 +215,18 @@ export class BooksService {
 		);
 	}
 
-	async getOfflineSyncData(idBook: string, updatedSince?: Date) {
-		return this.chapterService.getOfflineSyncData(idBook, updatedSince);
+	async getOfflineSyncData(
+		idBook: string,
+		updatedSince?: Date,
+		maxWeightSensitiveContent = 0,
+		userId?: string,
+	) {
+		return this.chapterService.getOfflineSyncData(
+			idBook,
+			updatedSince,
+			maxWeightSensitiveContent,
+			userId,
+		);
 	}
 
 	async getCovers(

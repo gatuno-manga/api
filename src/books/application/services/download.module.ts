@@ -10,9 +10,10 @@ import { Book } from '@books/infrastructure/database/entities/book.entity';
 import { Chapter } from '@books/infrastructure/database/entities/chapter.entity';
 import { BookDownloadController } from '@books/infrastructure/http/controllers/book-download.controller';
 import { ChapterDownloadController } from '@books/infrastructure/http/controllers/chapter-download.controller';
-import { Module } from '@nestjs/common';
+import { Module, forwardRef } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { FilesModule } from '@src/files/files.module';
+import { UsersModule } from '@users/users.module';
 import { DownloadCacheService } from './download-cache.service';
 import { DownloadService } from './download.service';
 
@@ -23,6 +24,7 @@ import { DownloadService } from './download.service';
 		AuthModule,
 		AppConfigModule,
 		FilesModule,
+		forwardRef(() => UsersModule),
 	],
 	controllers: [ChapterDownloadController, BookDownloadController],
 	providers: [

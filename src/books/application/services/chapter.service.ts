@@ -1,3 +1,7 @@
+import {
+	IBookRepository,
+	I_BOOK_REPOSITORY,
+} from '@books/application/ports/book-repository.interface';
 import { ContentType } from '@books/domain/enums/content-type.enum';
 import { ScrapingStatus } from '@books/domain/enums/scrapingStatus.enum';
 import { ChapterRead } from '@books/infrastructure/database/entities/chapter-read.entity';
@@ -5,6 +9,7 @@ import { Chapter } from '@books/infrastructure/database/entities/chapter.entity'
 import { ChapterUpdatedEvent } from '@books/infrastructure/events/chapter-updated.event';
 import {
 	ForbiddenException,
+	Inject,
 	Injectable,
 	Logger,
 	NotFoundException,
@@ -39,6 +44,8 @@ export class ChapterService {
 		private readonly mediaUrlService: MediaUrlService,
 		private readonly eventEmitter: EventEmitter2,
 		private readonly userAccessPolicyService: UserAccessPolicyService,
+		@Inject(I_BOOK_REPOSITORY)
+		private readonly bookRepository: IBookRepository,
 	) {}
 
 	private getErrorMessage(error: unknown): string {
@@ -419,21 +426,13 @@ export class ChapterService {
 		const readableBookIds = new Set<string>();
 		await Promise.all(
 			[...booksById.values()].map(async (book) => {
-				const { blocked } =
-					await this.userAccessPolicyService.evaluateAccessForBook({
+				const readable =
+					await this.userAccessPolicyService.canAccessBook(
+						book,
+						maxWeightSensitiveContent,
 						userId,
-						bookId: book.id,
-						bookTagIds: book.tags.map(({ id }) => id),
-						bookSensitiveContentIds: book.sensitiveContent.map(
-							({ id }) => id,
-						),
-						bookSensitiveContentWeights: book.sensitiveContent.map(
-							({ weight }) => weight,
-						),
-						baseMaxWeightSensitiveContent:
-							maxWeightSensitiveContent,
-					});
-				if (!blocked) readableBookIds.add(book.id);
+					);
+				if (readable) readableBookIds.add(book.id);
 			}),
 		);
 
@@ -445,7 +444,28 @@ export class ChapterService {
 	/**
 	 * Sincronização offline (Delta Sync): Retorna capítulos e páginas modificados desde uma data.
 	 */
-	async getOfflineSyncData(idBook: string, updatedSince?: Date) {
+	async getOfflineSyncData(
+		idBook: string,
+		updatedSince?: Date,
+		maxWeightSensitiveContent = 0,
+		userId?: string,
+	) {
+		const book = await this.bookRepository.findById(idBook, [
+			'tags',
+			'sensitiveContent',
+		]);
+		if (!book) throw new NotFoundException('Book not found');
+		const readable = await this.userAccessPolicyService.canAccessBook(
+			book,
+			maxWeightSensitiveContent,
+			userId,
+		);
+		if (!readable) {
+			throw new ForbiddenException(
+				`Book with id ${idBook} is blocked by access policy`,
+			);
+		}
+
 		const qb = this.chapterRepository
 			.createQueryBuilder('chapter')
 			.leftJoinAndSelect('chapter.pages', 'pages')

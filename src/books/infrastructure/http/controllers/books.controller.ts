@@ -151,8 +151,14 @@ export class BooksController {
 	getOfflineSync(
 		@Param('idBook') idBook: string,
 		@Query() query: OfflineSyncQueryDto,
+		@CurrentUser() user?: CurrentUserDto,
 	) {
-		return this.booksService.getOfflineSyncData(idBook, query.updatedSince);
+		return this.booksService.getOfflineSyncData(
+			idBook,
+			query.updatedSince,
+			user?.maxWeightSensitiveContent,
+			user?.userId,
+		);
 	}
 
 	@Get(':idBook/covers')
