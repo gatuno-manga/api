@@ -29,6 +29,7 @@ import {
 import { DEFAULT_LANGUAGE_CODE } from '@books/domain/constants/chapter.constants';
 import { Book } from '@books/domain/entities/book';
 import { Cover } from '@books/domain/entities/cover';
+import { ContentFormat } from '@books/domain/enums/content-format.enum';
 import { ScrapingStatus } from '@books/domain/enums/scrapingStatus.enum';
 import {
 	ChapterScrapingSharedService,
@@ -36,6 +37,7 @@ import {
 } from '@books/infrastructure/jobs/chapter-scraping.shared';
 import { StorageBucket } from '@common/enum/storage-bucket.enum';
 import { MediaUrlService } from '@common/services/media-url.service';
+import { replaceHtmlUrls } from '@common/utils/html.utils';
 import { toProcessedImagePath } from '@common/utils/image.utils';
 import { replaceUrl } from '@common/utils/url.utils';
 import { Controller, Inject, Logger } from '@nestjs/common';
@@ -134,6 +136,7 @@ interface CoversFailedPayload {
 interface TextMirroringCompletedPayload {
 	entityId: string;
 	source: 'CHAPTER' | 'COMMENT';
+	format: ContentFormat;
 	urlMap: Record<string, string>;
 }
 
@@ -702,7 +705,7 @@ export class BooksKafkaConsumer {
 			);
 			if (!data) continue;
 
-			const { entityId, source, urlMap } = data;
+			const { entityId, source, format, urlMap } = data;
 
 			try {
 				let content = '';
@@ -732,14 +735,11 @@ export class BooksKafkaConsumer {
 					internalUrlMap.set(originalUrl, internalUrl);
 				}
 
-				let updatedContent = content;
-				internalUrlMap.forEach((internalUrl, originalUrl) => {
-					updatedContent = replaceUrl(
-						updatedContent,
-						originalUrl,
-						internalUrl,
-					);
-				});
+				const updatedContent = this.replaceMirroredUrls(
+					content,
+					format,
+					internalUrlMap,
+				);
 
 				if (updatedContent === content) {
 					this.logger.warn(
@@ -767,5 +767,20 @@ export class BooksKafkaConsumer {
 				);
 			}
 		}
+	}
+
+	private replaceMirroredUrls(
+		content: string,
+		format: ContentFormat,
+		urls: ReadonlyMap<string, string>,
+	): string {
+		if (format === ContentFormat.HTML) {
+			return replaceHtmlUrls(content, urls);
+		}
+		return [...urls].reduce(
+			(text, [original, internal]) =>
+				replaceUrl(text, original, internal),
+			content,
+		);
 	}
 }
