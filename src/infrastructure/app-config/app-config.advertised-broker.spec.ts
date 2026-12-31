@@ -40,6 +40,27 @@ describe('AppConfigService.advertisedBroker', () => {
 		expect(advertisedBroker(env)).toBeUndefined();
 	});
 
+	it.each([
+		[
+			'a TLS override',
+			{ NANOMQ_ADVERTISED_PORT: 0, NANOMQ_ADVERTISED_TLS: true },
+		],
+		['a public port of 0', { NANOMQ_PUBLIC_PORT: 0 }],
+		['a TLS port of 0', { NANOMQ_TLS_PORT: 0, NANOMQ_TLS_ENABLED: true }],
+	])('never advertises port 0, with %s', (_, changes) => {
+		expect(advertisedBroker({ ...compose, ...changes })).toBeUndefined();
+	});
+
+	it('keeps the TLS flag of the broker when only the port is overridden', () => {
+		const env = {
+			...compose,
+			NANOMQ_TLS_ENABLED: true,
+			NANOMQ_ADVERTISED_PORT: 1883,
+		};
+
+		expect(advertisedBroker(env)).toEqual({ port: 1883, tls: true });
+	});
+
 	it('lets the operator override port and TLS, as behind a proxy', () => {
 		const env = {
 			...compose,

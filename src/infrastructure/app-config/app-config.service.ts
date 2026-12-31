@@ -320,7 +320,7 @@ export class AppConfigService {
 		};
 	}
 
-	/** Porta e TLS do broker anunciados aos clientes; porta 0 não anuncia nada. */
+	/** Broker port and TLS flag told to clients; port 0, from any variable, tells them nothing. */
 	get advertisedBroker(): { port: number; tls: boolean } | undefined {
 		const tls =
 			this.optional<boolean>('NANOMQ_ADVERTISED_TLS') ??
@@ -336,7 +336,7 @@ export class AppConfigService {
 		return port === 0 ? undefined : { port, tls };
 	}
 
-	// O Compose repassa uma variável não definida como texto vazio.
+	// Compose passes an unset variable as empty text.
 	private optional<T>(key: string): T | undefined {
 		const value = this.config.get<T | ''>(key);
 		return value === '' ? undefined : value;

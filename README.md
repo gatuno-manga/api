@@ -182,9 +182,9 @@ O EMQX passa a usar o certificado renovado em cerca de 2 minutos, sem reiniciar.
 | `PHPMYADMIN_PORT` | Porta do phpMyAdmin em `docker-compose.tools.yml`. | - |
 | `REDISCOMMANDER_PORT` | Porta do Redis Commander em `docker-compose.tools.yml`. | - |
 | `NANOMQ_HOST` | Host do broker MQTT. No Compose, é o EMQX. | `nanomq` |
-| `NANOMQ_PORT` | Porta MQTT do broker. No Compose, é só a porta do host: a API usa sempre a porta interna 1883. | `1883` |
+| `NANOMQ_PORT` | Porta MQTT do broker. No Compose, é só a porta do host: a API usa sempre a porta interna 1883. Use só o número: a API não inicia com um endereço junto, como `127.0.0.1:1883`. | `1883` |
 | `NANOMQ_TLS_ENABLED` | Liga o MQTT sobre TLS no EMQX do Compose. Veja [MQTT sobre TLS](#mqtt-sobre-tls). | `false` |
-| `NANOMQ_TLS_PORT` | Porta do host para MQTT sobre TLS. O Compose a publica mesmo com o TLS desligado. | `8884` |
+| `NANOMQ_TLS_PORT` | Porta do host para MQTT sobre TLS. O Compose a publica mesmo com o TLS desligado. Também só o número. | `8884` |
 | `NANOMQ_TLS_CERT_DIR` | Pasta do host com `fullchain.pem` e `privkey.pem`. | `./emqx/certs` |
 | `NANOMQ_WS_PORT` | Porta MQTT sobre WebSocket. | `8083` |
 | `NANOMQ_PUBLIC_PORT` | Porta MQTT sem TLS anunciada aos clientes. O Compose a preenche com `NANOMQ_PORT`. | `NANOMQ_PORT` |

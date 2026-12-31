@@ -1,7 +1,13 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 
 export class MqttBrokerDto {
-	@ApiProperty({ example: 8884, description: 'MQTT port of the broker' })
+	@ApiProperty({
+		type: 'integer',
+		minimum: 1,
+		maximum: 65535,
+		example: 8884,
+		description: 'MQTT port of the broker',
+	})
 	port: number;
 
 	@ApiProperty({ example: true, description: 'Whether that port uses TLS' })
