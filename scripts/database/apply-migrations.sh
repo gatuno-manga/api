@@ -13,7 +13,13 @@ SCRIPT_DIR="$(dirname "$(realpath "$0")")"
 INFRA_DIR="$(cd "${SCRIPT_DIR}/../.." 2>/dev/null || cd "${SCRIPT_DIR}/.." && pwd)"
 MIGRATIONS_DIR="${INFRA_DIR}/database/migrations"
 CONTAINER="gatuno-database"
-DB_NAME="gatuno"
+DB_NAME="${DB_NAME:-gatuno}"
+if [ -f "${INFRA_DIR}/.env" ]; then
+    ENV_DB=$(grep -E '^DB_NAME=' "${INFRA_DIR}/.env" 2>/dev/null | head -n1 | cut -d= -f2- | tr -d '"' | tr -d "'" | tr -d '\r' || true)
+    if [ -n "$ENV_DB" ]; then
+        DB_NAME="$ENV_DB"
+    fi
+fi
 
 DO_BACKUP=false
 SPECIFIC_FILE=""
