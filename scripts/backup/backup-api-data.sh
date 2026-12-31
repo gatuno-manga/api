@@ -149,7 +149,7 @@ build_manifest() {
     work_dir="$(dirname "${data_dir}")"
 
     local filelist="${work_dir}/.filelist.tmp"
-    find "${data_dir}" -type f -printf '%P\n' | sort > "${filelist}"
+    (cd "${data_dir}" && find . -type f | sed 's|^\./||') | sort > "${filelist}"
     local total_files
     total_files=$(wc -l < "${filelist}")
 

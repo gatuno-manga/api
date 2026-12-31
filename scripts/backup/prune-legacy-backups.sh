@@ -161,7 +161,7 @@ else
     while IFS= read -r -d '' candidate; do
         if [ -f "${candidate}/info.txt" ] && [ -f "${candidate}/manifest.sha256" ] && [ -d "${candidate}/data" ]; then
             log "   🔍 Verificando manifesto de $(basename "${candidate}")..."
-            if (cd "${candidate}/data" && sha256sum -c ../manifest.sha256 --quiet) >/dev/null 2>&1; then
+            if (cd "${candidate}/data" && sha256sum -c ../manifest.sha256) >/dev/null 2>&1; then
                 VALID_DEDUP_BACKUP="${candidate}"
                 break
             else

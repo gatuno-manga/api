@@ -442,7 +442,7 @@ if [ "$MYSQL_SUCCESS" = false ] && [ "$REDIS_SUCCESS" = false ]; then
 fi
 
 log "🔐 Gerando manifest.sha256..."
-find "${INPROGRESS_PATH}" -mindepth 1 -maxdepth 1 -type f ! -name '.*' ! -name 'manifest.sha256' -printf '%P\n' | \
+(cd "${INPROGRESS_PATH}" && find . -mindepth 1 -maxdepth 1 -type f ! -name '.*' ! -name 'manifest.sha256' | sed 's|^\./||') | \
     LC_ALL=C sort > "${INPROGRESS_PATH}/.filelist.tmp"
 
 hash_filelist "${INPROGRESS_PATH}/.filelist.tmp" "${INPROGRESS_PATH}" "${INPROGRESS_PATH}/manifest.sha256" &

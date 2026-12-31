@@ -244,9 +244,11 @@ if [ "$VERIFY_MANIFEST" = true ]; then
     # backup) — rodar a partir de ${BACKUP_ABS} faz todo arquivo dar "No such
     # file or directory" e a verificação nunca detecta corrupção de verdade.
     pushd "${BACKUP_ABS}/data" > /dev/null
-    if sha256sum -c "../manifest.sha256" --quiet 2>&1 | tee -a "$LOG_FILE"; then
+    # LC_ALL=C mantém o "OK" sem tradução, para o filtro abaixo mostrar só as falhas.
+    if VERIFY_OUTPUT=$(LC_ALL=C sha256sum -c "../manifest.sha256" 2>&1); then
         log "   ✅ Todos os arquivos verificados com sucesso."
     else
+        grep -v ': OK$' <<< "$VERIFY_OUTPUT" | tee -a "$LOG_FILE" || true
         log "❌ Falha na verificação do manifest.sha256. Abort."
         popd > /dev/null
         exit 1
