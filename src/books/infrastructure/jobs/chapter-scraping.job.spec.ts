@@ -131,6 +131,8 @@ describe('ChapterScrapingJob', () => {
 		});
 		expect(changes.scrapingStatus).toBe(ScrapingStatus.PROCESS);
 		expect(changes.retries()).toBe('retries + 1');
+		// A new attempt that also fails has to be reported again.
+		expect(changes.failureReportedAt).toBeNull();
 	});
 
 	it('throws when chapter does not exist and still releases query runner', async () => {

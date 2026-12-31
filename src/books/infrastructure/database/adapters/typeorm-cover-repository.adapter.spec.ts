@@ -115,4 +115,22 @@ describe('TypeOrmCoverRepositoryAdapter', () => {
 			});
 		});
 	});
+
+	describe('save', () => {
+		it('stores that the failure of a reset cover can be reported again', async () => {
+			await adapter.save({
+				id: 'cover-1',
+				retries: 0,
+				failureReportedAt: null,
+			} as DomainCover);
+
+			expect(mockRepository.update).toHaveBeenCalledWith(
+				'cover-1',
+				expect.objectContaining({
+					retries: 0,
+					failureReportedAt: null,
+				}),
+			);
+		});
+	});
 });

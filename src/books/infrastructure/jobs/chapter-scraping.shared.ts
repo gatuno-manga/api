@@ -254,6 +254,8 @@ export class ChapterScrapingSharedService implements OnModuleInit {
 		);
 
 		chapter.scrapingStatus = ScrapingStatus.READY;
+		chapter.retries = 0;
+		chapter.failureReportedAt = null;
 		await this.chapterRepository.save(chapter);
 
 		const cleanPromises = originalPaths.map((path) =>

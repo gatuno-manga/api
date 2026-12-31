@@ -467,6 +467,7 @@ export class BookUpdateService {
 		);
 		if (existingCover) {
 			existingCover.retries = 0;
+			existingCover.failureReportedAt = null;
 			existingCover.scrapingStatus = ScrapingStatus.PROCESS;
 			await this.coverRepository.save(existingCover);
 		}
@@ -508,6 +509,7 @@ export class BookUpdateService {
 			// Reset retries and status for manual fix
 			for (const cover of coversToFix) {
 				cover.retries = 0;
+				cover.failureReportedAt = null;
 				cover.scrapingStatus = ScrapingStatus.PROCESS;
 			}
 			await this.coverRepository.saveAll(coversToFix);
@@ -558,6 +560,7 @@ export class BookUpdateService {
 
 		// Reset retries and status for manual fix
 		cover.retries = 0;
+		cover.failureReportedAt = null;
 		cover.scrapingStatus = ScrapingStatus.PROCESS;
 		await this.coverRepository.save(cover);
 

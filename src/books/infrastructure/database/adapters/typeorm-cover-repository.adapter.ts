@@ -55,6 +55,7 @@ export class TypeOrmCoverRepositoryAdapter implements ICoverRepository {
 				selected: cover.selected,
 				scrapingStatus: cover.scrapingStatus,
 				retries: cover.retries,
+				failureReportedAt: cover.failureReportedAt,
 			} as Parameters<Repository<InfrastructureCover>['update']>[1]);
 			return cover;
 		}

@@ -60,6 +60,7 @@ export class ChapterScrapingJob extends WorkerHost implements OnModuleInit {
 				{
 					scrapingStatus: ScrapingStatus.PROCESS,
 					retries: () => 'retries + 1',
+					failureReportedAt: null,
 				},
 			);
 

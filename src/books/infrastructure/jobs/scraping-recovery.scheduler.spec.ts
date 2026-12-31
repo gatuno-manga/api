@@ -1,4 +1,5 @@
 import { I_PAGE_REPOSITORY } from '@books/application/ports/page-repository.interface';
+import { BookEvents } from '@books/domain/constants/events.constant';
 import { ScrapingStatus } from '@books/domain/enums/scrapingStatus.enum';
 import { Book } from '@books/infrastructure/database/entities/book.entity';
 import { Chapter } from '@books/infrastructure/database/entities/chapter.entity';
@@ -40,16 +41,18 @@ function matches(value: unknown, expected: unknown): boolean {
 	}
 }
 
+function meetsAll(row: Row, where: Record<string, unknown>): boolean {
+	return Object.entries(where).every(([key, expected]) =>
+		matches(row[key], expected),
+	);
+}
+
 /** The queries of the scheduler are the rule under test, so they are evaluated. */
 class InMemoryRepository {
 	rows: Row[] = [];
 
 	private select(where: Record<string, unknown>): Row[] {
-		return this.rows.filter((row) =>
-			Object.entries(where).every(([key, expected]) =>
-				matches(row[key], expected),
-			),
-		);
+		return this.rows.filter((row) => meetsAll(row, where));
 	}
 
 	find = async ({ where }: { where: Record<string, unknown> }) =>
@@ -72,11 +75,6 @@ class InMemoryRepository {
 		}
 		return { affected: rows.length };
 	};
-
-	save = async (entity: Row) => {
-		await this.update({ id: entity.id }, entity);
-		return entity;
-	};
 }
 
 describe('ScrapingRecoveryScheduler', () => {
@@ -92,10 +90,18 @@ describe('ScrapingRecoveryScheduler', () => {
 		id,
 		retries,
 		scrapingStatus: ScrapingStatus.ERROR,
+		failureReportedAt: null,
 		updatedAt: new Date(),
 		originalUrl: 'https://a.test/1',
 		book: { id: 'book-1' },
 	});
+
+	const permanentFailures = () =>
+		eventEmitter.emit.mock.calls
+			.filter(
+				([event]) => event === BookEvents.SCRAPING_PERMANENT_FAILURE,
+			)
+			.map(([, { entityType, entityId }]) => `${entityType} ${entityId}`);
 
 	beforeEach(async () => {
 		jest.useFakeTimers({ now: NOW, doNotFake: ['nextTick'] });
@@ -205,4 +211,118 @@ describe('ScrapingRecoveryScheduler', () => {
 
 		expect(scraperClient.emit).toHaveBeenCalledTimes(2);
 	});
+
+	it.each([
+		['at', 5],
+		['above', 6],
+	])(
+		'reports a chapter and a cover %s the limit instead of retrying them',
+		async (_position, retries) => {
+			chapters.rows = [failedRow('chapter-1', retries)];
+			covers.rows = [failedRow('cover-1', retries)];
+
+			await scheduler.handleRecovery();
+
+			expect(permanentFailures().sort()).toEqual([
+				'chapter chapter-1',
+				'cover cover-1',
+			]);
+			expect(
+				chapterScrapingService.addChapterToQueue,
+			).not.toHaveBeenCalled();
+			expect(
+				coverImageService.addCoverToQueueById,
+			).not.toHaveBeenCalled();
+		},
+	);
+
+	it('reports each permanent failure only once', async () => {
+		chapters.rows = [failedRow('chapter-1', 5)];
+		covers.rows = [failedRow('cover-1', 5)];
+
+		await scheduler.handleRecovery();
+		jest.advanceTimersByTime(30 * MINUTE);
+		await scheduler.handleRecovery();
+
+		expect(permanentFailures()).toHaveLength(2);
+	});
+
+	it('reports once what ran out of attempts without an answer', async () => {
+		const stuck = {
+			scrapingStatus: ScrapingStatus.PROCESS,
+			updatedAt: new Date(NOW.getTime() - 61 * MINUTE),
+		};
+		chapters.rows = [{ ...failedRow('chapter-1', 5), ...stuck }];
+		covers.rows = [{ ...failedRow('cover-1', 5), ...stuck }];
+
+		await scheduler.handleRecovery();
+		jest.advanceTimersByTime(30 * MINUTE);
+		await scheduler.handleRecovery();
+
+		expect(permanentFailures().sort()).toEqual([
+			'chapter chapter-1',
+			'cover cover-1',
+		]);
+		expect(chapters.rows[0].scrapingStatus).toBe(ScrapingStatus.ERROR);
+		expect(covers.rows[0].scrapingStatus).toBe(ScrapingStatus.ERROR);
+	});
+
+	it.each([
+		['failed', {}],
+		[
+			'got no answer',
+			{
+				scrapingStatus: ScrapingStatus.PROCESS,
+				updatedAt: new Date(NOW.getTime() - 61 * MINUTE),
+			},
+		],
+	])(
+		'reports what %s at the limit once when two instances run together',
+		async (_case, state) => {
+			chapters.rows = [{ ...failedRow('chapter-1', 5), ...state }];
+			covers.rows = [{ ...failedRow('cover-1', 5), ...state }];
+
+			await Promise.all([
+				scheduler.handleRecovery(),
+				scheduler.handleRecovery(),
+			]);
+
+			expect(permanentFailures().sort()).toEqual([
+				'chapter chapter-1',
+				'cover cover-1',
+			]);
+		},
+	);
+
+	it.each([
+		['failed', ScrapingStatus.ERROR, 1],
+		['got no answer', ScrapingStatus.PROCESS, 1],
+		// Only the time tells this attempt, still running, from the stuck one.
+		['got no answer', ScrapingStatus.PROCESS, 6],
+	])(
+		'does not report an item that %s if a new attempt (%s, retries %i) started after it was read',
+		async (_case, scrapingStatus, retries) => {
+			const restarted = { retries, updatedAt: NOW };
+			for (const repository of [chapters, covers]) {
+				const row = {
+					...failedRow('restarted', 5),
+					scrapingStatus,
+					updatedAt: new Date(NOW.getTime() - 61 * MINUTE),
+				};
+				repository.rows = [{ ...row, ...restarted }];
+				jest.spyOn(repository, 'find').mockImplementation(
+					async ({ where }) => (meetsAll(row, where) ? [row] : []),
+				);
+			}
+
+			await scheduler.handleRecovery();
+			jest.restoreAllMocks();
+
+			expect(permanentFailures()).toEqual([]);
+			for (const { rows } of [chapters, covers]) {
+				expect(rows[0]).toMatchObject({ ...restarted, scrapingStatus });
+				expect(rows[0].failureReportedAt).toBeNull();
+			}
+		},
+	);
 });
