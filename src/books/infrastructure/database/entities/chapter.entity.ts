@@ -7,6 +7,7 @@ import {
 	CreateDateColumn,
 	DeleteDateColumn,
 	Entity,
+	Index,
 	JoinColumn,
 	JoinTable,
 	ManyToMany,
@@ -26,6 +27,7 @@ export const SCAN_GROUPS_JOIN_TABLE = 'chapters_scan_groups';
 
 @Entity('chapters')
 @Unique(['index', 'languageCode', 'book'])
+@Index(['scrapingStatus', 'deletedAt', 'book'])
 export class Chapter {
 	@PrimaryGeneratedColumn('uuid')
 	id: string;
