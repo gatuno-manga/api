@@ -3,6 +3,7 @@ import {
 	Column,
 	DeleteDateColumn,
 	Entity,
+	Index,
 	JoinColumn,
 	ManyToOne,
 	PrimaryGeneratedColumn,
@@ -14,6 +15,7 @@ import { Chapter } from './chapter.entity';
 
 @Entity('pages')
 @Unique(['index', 'chapter'])
+@Index(['chapter', 'deletedAt'])
 export class Page {
 	@PrimaryGeneratedColumn()
 	id: number;
