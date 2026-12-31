@@ -18,6 +18,7 @@ import {
 } from 'typeorm';
 import { BookUpdateJobService } from './book-update.service';
 import { ChapterScrapingService } from './chapter-scraping.service';
+import { ChapterScrapingSharedService } from './chapter-scraping.shared';
 import { CoverImageService } from './cover-image.service';
 
 const CRON_JOB_NAME = 'scraping-recovery-cron';
@@ -39,6 +40,7 @@ export class ScrapingRecoveryScheduler implements OnModuleInit {
 		@InjectRepository(Book)
 		private readonly bookRepository: Repository<Book>,
 		private readonly chapterScrapingService: ChapterScrapingService,
+		private readonly chapterScrapingShared: ChapterScrapingSharedService,
 		private readonly coverImageService: CoverImageService,
 		private readonly bookUpdateJobService: BookUpdateJobService,
 		private readonly configService: AppConfigService,
@@ -230,13 +232,17 @@ export class ScrapingRecoveryScheduler implements OnModuleInit {
 		stuckDate.setHours(stuckDate.getHours() - thresholdHours);
 
 		// Capítulos presos
-		const stuckChapters = await this.chapterRepository.find({
+		const unansweredChapters = await this.chapterRepository.find({
 			where: {
 				scrapingStatus: ScrapingStatus.PROCESS,
 				updatedAt: LessThan(stuckDate),
 			},
 			relations: ['book'],
 		});
+		const stuckChapters =
+			await this.chapterScrapingShared.withoutPendingRequest(
+				unansweredChapters,
+			);
 
 		if (stuckChapters.length > 0) {
 			this.logger.warn(

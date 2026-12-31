@@ -13,7 +13,18 @@ import { ClientKafka } from '@nestjs/microservices';
 import { InjectRepository } from '@nestjs/typeorm';
 import { RedisService } from '@src/infrastructure/redis/redis.service';
 import { WebsiteService } from '@src/websites/application/services/website.service';
+import { lastValueFrom } from 'rxjs';
 import { Not, Repository } from 'typeorm';
+
+/**
+ * Tempo padrão que o Kafka guarda uma mensagem: depois dele, um pedido que não
+ * foi atendido não está mais na fila.
+ */
+const PENDING_REQUEST_TTL_SECONDS = 7 * 24 * 60 * 60;
+
+/** O scraper apaga a mesma chave quando não consegue responder. */
+export const pendingChapterRequestKey = (chapterId: string): string =>
+	`lock:scraping:chapter:${chapterId}`;
 
 type ChapterPageInput =
 	| string
@@ -120,7 +131,17 @@ export class ChapterScrapingSharedService implements OnModuleInit {
 				},
 			};
 
-			this.scraperClient.emit('scraping.chapter.requested', payload);
+			await lastValueFrom(
+				this.scraperClient.emit('scraping.chapter.requested', payload),
+			);
+			await this.redisService
+				.getClient()
+				.set(
+					pendingChapterRequestKey(chapter.id),
+					payload.jobId,
+					'EX',
+					PENDING_REQUEST_TTL_SECONDS,
+				);
 			this.logger.debug(
 				`Solicitação de scraping enviada para o microserviço Go: Capítulo ${chapter.id}`,
 			);
@@ -141,8 +162,21 @@ export class ChapterScrapingSharedService implements OnModuleInit {
 	private async failRequest(chapter: Chapter, error: string): Promise<void> {
 		await this.failChapterScraping(chapter.id, error);
 
-		const lockKey = `lock:scraping:chapter:${chapter.id}`;
-		await this.redisService.getClient().del(lockKey);
+		await this.redisService
+			.getClient()
+			.del(pendingChapterRequestKey(chapter.id));
+	}
+
+	/**
+	 * Retira os capítulos cujo pedido o scraper ainda não respondeu, por estar na
+	 * fila ou em andamento: pedir de novo só gastaria uma tentativa.
+	 */
+	async withoutPendingRequest(chapters: Chapter[]): Promise<Chapter[]> {
+		if (chapters.length === 0) return [];
+		const requests = await this.redisService
+			.getClient()
+			.mget(chapters.map(({ id }) => pendingChapterRequestKey(id)));
+		return chapters.filter((_chapter, index) => !requests[index]);
 	}
 
 	/**
