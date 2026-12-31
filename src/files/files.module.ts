@@ -1,3 +1,4 @@
+import { DataMigrationsModule } from '@/infrastructure/data-migrations/data-migrations.module';
 import { RedisModule } from '@/infrastructure/redis/redis.module';
 import { Module, forwardRef } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
@@ -35,6 +36,7 @@ import { FileCleanupController } from './infrastructure/controllers/file-cleanup
 import { FilesController } from './infrastructure/controllers/files.controller';
 import { ImageBackfillController } from './infrastructure/controllers/image-backfill.controller';
 import { ImageProcessingController } from './infrastructure/controllers/image-processing.controller';
+import { RecoverCutTallPagesMigration } from './infrastructure/data-migrations/recover-cut-tall-pages.migration';
 import { FileCleanupCron } from './infrastructure/framework/file-cleanup.cron';
 import { ImageReprocessingCron } from './infrastructure/framework/image-reprocessing.cron';
 
@@ -51,6 +53,7 @@ import { ImageReprocessingCron } from './infrastructure/framework/image-reproces
 		ImageReprocessingService,
 		FileCleanupCron,
 		ImageReprocessingCron,
+		RecoverCutTallPagesMigration,
 		FileCompressorFactory,
 		SharpAdapter,
 		NoCompressionAdapter,
@@ -107,6 +110,7 @@ import { ImageReprocessingCron } from './infrastructure/framework/image-reproces
 	],
 	imports: [
 		AppConfigModule,
+		DataMigrationsModule,
 		forwardRef(() => AuthModule),
 		forwardRef(() => UsersModule),
 		RedisModule,

@@ -49,6 +49,22 @@ describe('RedisWebsiteCacheAdapter', () => {
 				JSON.stringify(website),
 			);
 		});
+
+		it('should expose the chapter script and headers under the names the scraper reads', async () => {
+			const website = new Website();
+			website.id = 'test-id';
+			website.chapterExtractScript = 'async () => []';
+			website.headers = { 'User-Agent': 'reader' };
+
+			await adapter.set(website);
+
+			const [key, stored] = redisClientMock.set.mock.calls[0];
+			expect(key).toBe('website:config:test-id');
+			expect(JSON.parse(stored)).toMatchObject({
+				chapterExtractScript: 'async () => []',
+				headers: { 'User-Agent': 'reader' },
+			});
+		});
 	});
 
 	describe('delete', () => {

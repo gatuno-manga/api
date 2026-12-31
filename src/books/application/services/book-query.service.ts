@@ -1,5 +1,8 @@
 import { MEILI_CLIENT } from '@/infrastructure/meilisearch/meilisearch.constants';
-import { MeilisearchFilterBuilder } from '@books/application/builders/meilisearch-filter.builder';
+import {
+	MeilisearchFilterBuilder,
+	SensitiveContentLookup,
+} from '@books/application/builders/meilisearch-filter.builder';
 import { BookChaptersCursorOptionsDto } from '@books/application/dto/book-chapters-cursor-options.dto';
 import {
 	BookChapterCursorItemDto,
@@ -44,6 +47,11 @@ import {
 	encodeSearchCursor,
 	resolveBookListRequest,
 } from '@books/application/utils/book-list-cursor';
+import {
+	decodeChapterCursor,
+	encodeChapterCursor,
+	resolveChapterListRequest,
+} from '@books/application/utils/chapter-list-cursor';
 import { resolveLocalizedField } from '@books/application/utils/localization.utils';
 import { AlternativeTitle } from '@books/domain/entities/alternative-title';
 import { AuthorBiography } from '@books/domain/entities/author-biography';
@@ -65,6 +73,7 @@ import {
 	NotFoundException,
 } from '@nestjs/common';
 import { Job, Queue } from 'bullmq';
+import { isUUID } from 'class-validator';
 import { Meilisearch } from 'meilisearch';
 import { ImageMetadata } from 'src/common/domain/value-objects/image-metadata.vo';
 import { ImageVariant } from 'src/common/domain/value-objects/image-variant.vo';
@@ -304,7 +313,11 @@ export class BookQueryService {
 					limit,
 					(options.page - 1) * limit,
 				);
-				const data = await this.loadSearchListItems(ids, lang);
+				const data = await this.loadSearchListItems(
+					ids,
+					accessContext,
+					lang,
+				);
 
 				const metadata = new MetadataPageDto();
 				metadata.total = total;
@@ -403,6 +416,7 @@ export class BookQueryService {
 		const hasNextPage = ids.length > limit;
 		const data = await this.loadSearchListItems(
 			ids.slice(0, limit),
+			query.accessContext,
 			query.lang,
 		);
 		const nextCursor = hasNextPage
@@ -417,7 +431,12 @@ export class BookQueryService {
 		limit: number,
 		offset: number,
 	): Promise<{ ids: string[]; total: number }> {
-		const filter = MeilisearchFilterBuilder.build(options, accessContext);
+		await this.ensureIndexHoldsAuthorIds(options);
+		const filter = MeilisearchFilterBuilder.build(
+			options,
+			accessContext,
+			await this.lookupSensitiveContent(options, accessContext),
+		);
 
 		// Determina ordenação
 		const sort: string[] = [];
@@ -443,12 +462,82 @@ export class BookQueryService {
 		};
 	}
 
+	/**
+	 * Documents indexed before `authorIds` existed never match an author filter,
+	 * so the search fails over to MySQL until the index is synced again.
+	 */
+	private async ensureIndexHoldsAuthorIds(
+		options: BookPageOptionsDto,
+	): Promise<void> {
+		if (!options.authors?.length) return;
+
+		const outdated = await this.meiliClient.index('books').search('', {
+			filter: 'authorIds NOT EXISTS',
+			limit: 1,
+			attributesToRetrieve: ['id'],
+		});
+		if (outdated.hits.length > 0) {
+			throw new Error(
+				'The books index has documents without authorIds: apply the search view migration and re-sync it',
+			);
+		}
+	}
+
+	/** The index holds sensitive content ids only: names and weights are in MySQL. */
+	private async lookupSensitiveContent(
+		options: BookPageOptionsDto,
+		accessContext: AccessContext,
+	): Promise<SensitiveContentLookup> {
+		const requested = MeilisearchFilterBuilder.requestedContent(
+			options.sensitiveContent,
+		);
+		return {
+			requestedIds: await this.resolveContentIds(requested),
+			blockedIds: await this.findBlockedContentIds(accessContext),
+		};
+	}
+
+	/** As on the list: one id among the values makes all of them ids. */
+	private async resolveContentIds(values: string[]): Promise<string[]> {
+		if (values.length === 0 || values.some((value) => isUUID(value))) {
+			return values;
+		}
+		const contents = await this.sensitiveContentRepository.findByNames(
+			values,
+			Number.MAX_SAFE_INTEGER,
+		);
+		return contents.map((content) => content.id);
+	}
+
+	private async findBlockedContentIds(
+		accessContext: AccessContext,
+	): Promise<string[] | undefined> {
+		const allowed = accessContext.allowSensitiveContentIds;
+		if (!allowed?.length) return undefined;
+
+		const contents = await this.sensitiveContentRepository.findAll(
+			Number.MAX_SAFE_INTEGER,
+		);
+		return contents
+			.filter(
+				(content) =>
+					content.weight >
+						accessContext.effectiveMaxWeightSensitiveContent &&
+					!allowed.includes(content.id),
+			)
+			.map((content) => content.id);
+	}
+
+	/** The access rules run again in MySQL, because the index can lag behind it. */
 	private async loadSearchListItems(
 		ids: string[],
+		accessContext: AccessContext,
 		lang?: string,
 	): Promise<BookListItem[]> {
-		const searchBooks =
-			await this.bookRepository.findByIdsPreservingOrder(ids);
+		const searchBooks = await this.bookRepository.findByIdsPreservingOrder(
+			ids,
+			accessContext,
+		);
 		const books = await this.bookRepository.loadListRelations(searchBooks);
 		return this.toListItems(books, lang);
 	}
@@ -546,32 +635,22 @@ export class BookQueryService {
 			userid,
 		);
 
-		let cursorIndex: number | null = null;
-		if (options.cursor) {
-			try {
-				const decoded = Buffer.from(options.cursor, 'base64').toString(
-					'utf-8',
-				);
-				cursorIndex = Number(decoded);
-				if (Number.isNaN(cursorIndex)) cursorIndex = null;
-			} catch (_e) {
-				cursorIndex = null;
-			}
-		}
+		const listRequest = resolveChapterListRequest(options);
+		const after = decodeChapterCursor(options.cursor, listRequest);
+		const limit = options.limit || 200;
 
 		const rawChapters =
 			(await this.chapterRepository.findChaptersByBookIdWithCursor(
 				id,
 				{
-					limit: options.limit,
-					order: options.order,
-					cursorIndex,
+					limit: limit + 1,
+					order: listRequest.order,
+					after,
 					languageCode: options.languageCode,
 				},
 				userid,
 			)) as RawChapterItem[];
 
-		const limit = options.limit || 200;
 		const hasNextPage = rawChapters.length > limit;
 		const data = hasNextPage ? rawChapters.slice(0, limit) : rawChapters;
 
@@ -598,9 +677,7 @@ export class BookQueryService {
 		let nextCursor: string | null = null;
 		if (hasNextPage && mappedData.length > 0) {
 			const lastItem = mappedData[mappedData.length - 1];
-			nextCursor = Buffer.from(lastItem.index.toString()).toString(
-				'base64',
-			);
+			nextCursor = encodeChapterCursor(listRequest, lastItem);
 		}
 
 		const availableLanguages =

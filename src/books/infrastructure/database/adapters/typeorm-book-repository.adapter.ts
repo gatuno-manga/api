@@ -363,7 +363,45 @@ export class TypeOrmBookRepositoryAdapter implements IBookRepository {
 			this.logger.debug('Blocked all by access context');
 			return null;
 		}
+		this.applyAccessPolicy(queryBuilder, accessContext);
 
+		// 3. Apply Filter Strategies
+		for (const strategy of filterStrategies) {
+			if (strategy.canApply(options)) {
+				await strategy.apply(queryBuilder, options);
+			}
+		}
+
+		if (
+			'scrapingStatus' in options &&
+			Array.isArray(options.scrapingStatus) &&
+			options.scrapingStatus.length > 0
+		) {
+			queryBuilder.andWhere(
+				'book.scrapingStatus IN (:...scrapingStatus)',
+				{
+					scrapingStatus: options.scrapingStatus,
+				},
+			);
+		}
+
+		// 4. Sorting: id last makes the order total, so ties never swap
+		// between two pages.
+		const { orderBy, order } = resolveBookListRequest(options);
+		queryBuilder.orderBy(`book.${orderBy}`, order);
+		if (orderBy !== BookOrderField.CREATED_AT) {
+			queryBuilder.addOrderBy('book.createdAt', OrderDirection.DESC);
+		}
+		queryBuilder.addOrderBy('book.id', OrderDirection.DESC);
+
+		return queryBuilder;
+	}
+
+	/** Keeps only the books the access context may list; `blockedAll` is the caller's. */
+	private applyAccessPolicy(
+		queryBuilder: SelectQueryBuilder<InfrastructureBook>,
+		accessContext: AccessContext,
+	): void {
 		// Deny specific books
 		if (accessContext.denyBookIds?.length) {
 			queryBuilder.andWhere('book.id NOT IN (:...denyBookIds)', {
@@ -437,37 +475,6 @@ export class TypeOrmBookRepositoryAdapter implements IBookRepository {
 			});
 			queryBuilder.setParameter('denyTagIds', accessContext.denyTagIds);
 		}
-
-		// 3. Apply Filter Strategies
-		for (const strategy of filterStrategies) {
-			if (strategy.canApply(options)) {
-				await strategy.apply(queryBuilder, options);
-			}
-		}
-
-		if (
-			'scrapingStatus' in options &&
-			Array.isArray(options.scrapingStatus) &&
-			options.scrapingStatus.length > 0
-		) {
-			queryBuilder.andWhere(
-				'book.scrapingStatus IN (:...scrapingStatus)',
-				{
-					scrapingStatus: options.scrapingStatus,
-				},
-			);
-		}
-
-		// 4. Sorting: id last makes the order total, so ties never swap
-		// between two pages.
-		const { orderBy, order } = resolveBookListRequest(options);
-		queryBuilder.orderBy(`book.${orderBy}`, order);
-		if (orderBy !== BookOrderField.CREATED_AT) {
-			queryBuilder.addOrderBy('book.createdAt', OrderDirection.DESC);
-		}
-		queryBuilder.addOrderBy('book.id', OrderDirection.DESC);
-
-		return queryBuilder;
 	}
 
 	/** The list order as keyset keys, valued at `position`. */
@@ -670,11 +677,14 @@ export class TypeOrmBookRepositoryAdapter implements IBookRepository {
 		return books as unknown as DomainBook[];
 	}
 
-	async findByIdsPreservingOrder(ids: string[]): Promise<DomainBook[]> {
-		if (ids.length === 0) return [];
+	async findByIdsPreservingOrder(
+		ids: string[],
+		accessContext?: AccessContext,
+	): Promise<DomainBook[]> {
+		if (ids.length === 0 || accessContext?.blockedAll) return [];
 
 		const escapedIds = ids.map((id) => `'${id}'`).join(',');
-		const books = await this.repository
+		const queryBuilder = this.repository
 			.createQueryBuilder('book')
 			.leftJoinAndSelect(
 				'book.covers',
@@ -688,8 +698,11 @@ export class TypeOrmBookRepositoryAdapter implements IBookRepository {
 			)
 			.leftJoinAndSelect('book.alternativeTitles', 'alternativeTitles')
 			.where('book.id IN (:...ids)', { ids })
-			.orderBy(`FIELD(book.id, ${escapedIds})`)
-			.getMany();
+			.orderBy(`FIELD(book.id, ${escapedIds})`);
+		if (accessContext) {
+			this.applyAccessPolicy(queryBuilder, accessContext);
+		}
+		const books = await queryBuilder.getMany();
 
 		return books as unknown as DomainBook[];
 	}

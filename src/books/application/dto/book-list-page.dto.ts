@@ -146,6 +146,37 @@ class BookListDescriptionDto {
 	bookId: string;
 }
 
+class BookLastChapterDto {
+	@ApiProperty({ example: '550e8400-e29b-41d4-a716-446655440000' })
+	id: string;
+
+	@ApiProperty({ type: String, nullable: true, example: 'Chapter 12' })
+	title: string | null;
+
+	@ApiProperty({ example: 12 })
+	index: number;
+
+	@ApiProperty({ example: 'pt-BR' })
+	languageCode: string;
+}
+
+class BookReadingProgressDto {
+	@ApiProperty({
+		example: 12,
+		description:
+			'Chapters the reader marked read; the same chapter in several languages counts once. Can exceed totalChapters when the languages do not have the same chapters',
+	})
+	chaptersRead: number;
+
+	@ApiProperty({
+		type: BookLastChapterDto,
+		nullable: true,
+		description:
+			'Chapter whose reading progress was saved last; null when there is none',
+	})
+	lastChapter: BookLastChapterDto | null;
+}
+
 export class BookListItemDto {
 	@ApiProperty({ example: '550e8400-e29b-41d4-a716-446655440000' })
 	id: string;
@@ -256,6 +287,13 @@ export class BookListItemDto {
 
 	@ApiProperty({ example: 200 })
 	totalChapters: number;
+
+	@ApiPropertyOptional({
+		type: BookReadingProgressDto,
+		description:
+			'Progress of the signed-in reader in this book. Absent for visitors',
+	})
+	readingProgress?: BookReadingProgressDto;
 
 	@ApiProperty({ enum: ExportFormat, isArray: true, nullable: true })
 	availableFormats: ExportFormat[] | null;

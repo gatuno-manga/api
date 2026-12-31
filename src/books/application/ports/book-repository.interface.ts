@@ -47,7 +47,14 @@ export interface IBookRepository {
 		filterStrategies: FilterStrategy[],
 	): Promise<Book | null>;
 	findAllInProcess(): Promise<Book[]>;
-	findByIdsPreservingOrder(ids: string[]): Promise<Book[]>;
+	/**
+	 * The books of `ids`, in the order of `ids`. With an access context, only
+	 * those it may list.
+	 */
+	findByIdsPreservingOrder(
+		ids: string[],
+		accessContext?: AccessContext,
+	): Promise<Book[]>;
 	/**
 	 * Returns copies of the given books with `tags`, `authors` (without
 	 * biographies) and `sensitiveContent` loaded; `[]` when a book has none.

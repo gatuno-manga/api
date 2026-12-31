@@ -1,4 +1,7 @@
-import { BookChaptersCursorOptionsDto } from '@books/application/dto/book-chapters-cursor-options.dto';
+import {
+	BookChaptersCursorOptionsDto,
+	CHAPTER_PAGE_MAX_LIMIT,
+} from '@books/application/dto/book-chapters-cursor-options.dto';
 import { BookPageOptionsDto } from '@books/application/dto/book-page-options.dto';
 import { ChapterCommentsPageOptionsDto } from '@books/application/dto/chapter-comments-page-options.dto';
 import { AuthorsService } from '@books/application/services/authors.service';
@@ -12,7 +15,9 @@ import { AuthorBiography } from '@books/domain/entities/author-biography';
 import { BookFilterInput } from '@books/infrastructure/graphql/models/book-filter.input';
 import {
 	AuthorModel,
+	BOOK_READING_PROGRESS_DESCRIPTION,
 	BookModel,
+	BookReadingProgressModel,
 	CoverModel,
 	TagModel,
 } from '@books/infrastructure/graphql/models/book.model';
@@ -174,6 +179,23 @@ export class BookResolver {
 		return tags as TagModel[];
 	}
 
+	// Resolved per request, outside the cached parent query, so it is always
+	// current and never leaves the reader it belongs to.
+	@ResolveField(() => BookReadingProgressModel, {
+		name: 'readingProgress',
+		nullable: true,
+		description: BOOK_READING_PROGRESS_DESCRIPTION,
+	})
+	async getReadingProgress(
+		@Parent() book: BookModel,
+		@GqlCurrentUser() user?: CurrentUserDto,
+	): Promise<BookReadingProgressModel | null> {
+		if (!user?.userId) return null;
+		return this.dataLoaderService
+			.readingProgressLoader(user.userId)
+			.load(book.id);
+	}
+
 	@ResolveField(() => PaginatedChapterResponseModel, { name: 'chapters' })
 	async getBookChapters(
 		@Parent() book: BookModel,
@@ -203,7 +225,9 @@ export class BookResolver {
 		options.cursor = filter.cursor;
 		options.order = filter.order;
 		options.languageCode = filter.languageCode;
-		Object.assign(options, { limit: filter.limit ?? 100 });
+		Object.assign(options, {
+			limit: Math.min(filter.limit ?? 100, CHAPTER_PAGE_MAX_LIMIT),
+		});
 
 		const result = await this.booksService.getChapters(
 			book.id,

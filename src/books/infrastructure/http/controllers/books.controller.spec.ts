@@ -1,3 +1,4 @@
+import { I_BOOK_READING_PROGRESS_REPOSITORY } from '@books/application/ports/book-reading-progress-repository.interface';
 import { BooksService } from '@books/application/services/books.service';
 import { CACHE_MANAGER } from '@nestjs/cache-manager';
 import { Test, type TestingModule } from '@nestjs/testing';
@@ -48,6 +49,10 @@ describe('BooksController', () => {
 				{
 					provide: CACHE_MANAGER,
 					useValue: mockCacheManager,
+				},
+				{
+					provide: I_BOOK_READING_PROGRESS_REPOSITORY,
+					useValue: { findByBookIds: jest.fn() },
 				},
 			],
 		})

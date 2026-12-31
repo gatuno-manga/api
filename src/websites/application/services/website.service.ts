@@ -1,4 +1,6 @@
 import {
+	BadGatewayException,
+	GatewayTimeoutException,
 	Inject,
 	Injectable,
 	Logger,
@@ -18,7 +20,15 @@ import {
 } from '@websites/application/ports/website-repository.interface';
 import { minifyScrapingScript } from '@websites/application/utils/script-minifier.util';
 import { Website } from '@websites/domain/entities/website';
-import { lastValueFrom } from 'rxjs';
+import { TimeoutError, lastValueFrom, timeout } from 'rxjs';
+
+const SCRIPT_TEST_TOPIC = 'scraping.test';
+
+/**
+ * Pior caso de um teste no scraper: 90s de FlareSolverr, 60s de navegação e as
+ * esperas fixas da página. O restante cobre a espera por outro teste na fila.
+ */
+const SCRIPT_TEST_TIMEOUT_MS = 180_000;
 
 @Injectable()
 export class WebsiteService implements OnApplicationBootstrap {
@@ -28,9 +38,11 @@ export class WebsiteService implements OnApplicationBootstrap {
 		private readonly websiteRepository: IWebsiteRepository,
 		@Inject(I_WEBSITE_CACHE)
 		private readonly websiteCache: IWebsiteCache,
-		@Inject('SCRAPER_SERVICE')
-		private readonly scraperClient: ClientKafka,
-	) {}
+		@Inject('SCRIPT_TEST_CLIENT')
+		private readonly scriptTestClient: ClientKafka,
+	) {
+		this.scriptTestClient.subscribeToResponseOf(SCRIPT_TEST_TOPIC);
+	}
 
 	async onApplicationBootstrap(): Promise<void> {
 		this.logger.log('Sincronizando websites com o cache do Redis...');
@@ -62,15 +74,34 @@ export class WebsiteService implements OnApplicationBootstrap {
 			useFlareSolverr,
 		};
 
-		const result = await lastValueFrom<Record<string, unknown>>(
-			this.scraperClient.send('scraping.test', payload),
-		);
+		const result = await this.requestScriptTest(payload);
 
 		if (context) {
 			return this.validateScriptResult(result, context);
 		}
 
 		return { isValid: true, result };
+	}
+
+	private async requestScriptTest(
+		payload: Record<string, unknown>,
+	): Promise<Record<string, unknown>> {
+		try {
+			return await lastValueFrom(
+				this.scriptTestClient
+					.send<Record<string, unknown>>(SCRIPT_TEST_TOPIC, payload)
+					.pipe(timeout(SCRIPT_TEST_TIMEOUT_MS)),
+			);
+		} catch (error) {
+			if (error instanceof TimeoutError) {
+				throw new GatewayTimeoutException(
+					`Scraper did not answer the script test within ${SCRIPT_TEST_TIMEOUT_MS / 1000}s`,
+				);
+			}
+			throw new BadGatewayException(
+				`Script test failed: ${error instanceof Error ? error.message : String(error)}`,
+			);
+		}
 	}
 
 	private validateScriptResult(
@@ -168,6 +199,11 @@ export class WebsiteService implements OnApplicationBootstrap {
 		if (dto.newBookExtractScript) {
 			dto.newBookExtractScript = minifyScrapingScript(
 				dto.newBookExtractScript,
+			);
+		}
+		if (dto.chapterExtractScript) {
+			dto.chapterExtractScript = minifyScrapingScript(
+				dto.chapterExtractScript,
 			);
 		}
 	}

@@ -2,7 +2,7 @@ import { AppConfigService } from '@app-config/app-config.service';
 import { DataEncryptionProvider } from '@encryption/data-encryption.provider';
 import { PasswordEncryption } from '@encryption/password-encryption.provider';
 import { PasswordMigrationService } from '@encryption/password-migration.service';
-import { UnauthorizedException } from '@nestjs/common';
+import { ConflictException, UnauthorizedException } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { Test, type TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
@@ -561,6 +561,20 @@ describe('AuthService', () => {
 				expect.any(Function),
 			);
 			expect(result).toEqual(tokens);
+		});
+	});
+
+	describe('beginTotpSetup', () => {
+		it('records no set-up started event when set-up is refused', async () => {
+			_mfaService.beginTotpSetup.mockRejectedValue(
+				new ConflictException(),
+			);
+
+			await expect(service.beginTotpSetup('user-1')).rejects.toThrow(
+				ConflictException,
+			);
+
+			expect(sessionAudit.track).not.toHaveBeenCalled();
 		});
 	});
 });

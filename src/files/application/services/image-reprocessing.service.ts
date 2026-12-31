@@ -1,6 +1,7 @@
 import { AppConfigService } from '@/infrastructure/app-config/app-config.service';
 import { COVER_VARIANT_WIDTHS } from '@books/domain/constants/cover.constants';
 import { StorageBucket } from '@common/enum/storage-bucket.enum';
+import { toProcessedImagePath } from '@common/utils/image.utils';
 import type { EventPublisherPort } from '@files/application/ports/event-publisher.port';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { DataSource } from 'typeorm';
@@ -121,12 +122,9 @@ export class ImageReprocessingService {
 
 		let requested = 0;
 		for (const record of records) {
-			const rawKey = record.path.substring('processing/'.length);
-			const targetPath = rawKey.replace(/\.[a-zA-Z0-9]+$/, '.webp');
-
 			const published = await this.publish(table, {
 				rawPath: record.path,
-				targetPath,
+				targetPath: toProcessedImagePath(record.path),
 				isBackfill: false,
 			});
 			if (published) requested++;
@@ -244,11 +242,9 @@ export class ImageReprocessingService {
 		}
 
 		if (cover.path.startsWith('processing/')) {
-			const rawKey = cover.path.substring('processing/'.length);
-			const targetPath = rawKey.replace(/\.[a-zA-Z0-9]+$/, '.webp');
 			return this.publish(coversTable, {
 				rawPath: cover.path,
-				targetPath,
+				targetPath: toProcessedImagePath(cover.path),
 				isBackfill: false,
 			});
 		}

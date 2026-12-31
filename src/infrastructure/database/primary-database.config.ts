@@ -12,7 +12,8 @@ export const config = (
 	password: configService.database.password,
 	database: configService.database.name,
 	entities: [`${__dirname}/../../**/*.entity{.ts,.js}`],
-	synchronize: true,
+	synchronize: false,
+	migrations: [`${__dirname}/migrations/*{.ts,.js}`],
 	poolSize: 20,
 	extra: {
 		connectionLimit: 20,

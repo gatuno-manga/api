@@ -1,4 +1,12 @@
 {
+	"ts-node": {
+		"transpileOnly": true,
+		"require": ["tsconfig-paths/register"],
+		"compilerOptions": {
+			"module": "commonjs",
+			"moduleResolution": "node"
+		}
+	},
 	"compilerOptions": {
 		"module": "esnext",
 		"moduleResolution": "bundler",
