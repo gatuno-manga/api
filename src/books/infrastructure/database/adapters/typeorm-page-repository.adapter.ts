@@ -1,11 +1,21 @@
-import { IPageRepository } from '@books/application/ports/page-repository.interface';
+import {
+	IPageRepository,
+	PageImage,
+} from '@books/application/ports/page-repository.interface';
 import { Page as DomainPage } from '@books/domain/entities/page';
 import { PageCriteria } from '@books/domain/types/criteria.types';
+import { Chapter as InfrastructureChapter } from '@books/infrastructure/database/entities/chapter.entity';
 import { Page as InfrastructurePage } from '@books/infrastructure/database/entities/page.entity';
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { ImageMetadata } from '@src/common/domain/value-objects/image-metadata.vo';
-import { DeepPartial, FindOptionsWhere, In, Repository } from 'typeorm';
+import {
+	DeepPartial,
+	EntityManager,
+	FindOptionsWhere,
+	In,
+	Repository,
+} from 'typeorm';
 
 @Injectable()
 export class TypeOrmPageRepositoryAdapter implements IPageRepository {
@@ -91,6 +101,7 @@ export class TypeOrmPageRepositoryAdapter implements IPageRepository {
 			newPath: string;
 			metadata?: unknown;
 			originalUrl?: string;
+			parts?: PageImage[];
 		}[],
 	): Promise<void> {
 		const oldPaths = updates.map((u) => u.oldPath);
@@ -98,11 +109,16 @@ export class TypeOrmPageRepositoryAdapter implements IPageRepository {
 			where: {
 				path: In(oldPaths),
 			} as FindOptionsWhere<InfrastructurePage>,
+			loadRelationIds: { relations: ['chapter'], disableMixedMap: true },
 			comment: 'force_master',
 		});
 
 		for (const page of pages) {
 			const update = updates.find((u) => u.oldPath === page.path);
+			if (update?.parts) {
+				await this.expandPage(page, update.parts);
+				continue;
+			}
 			if (update) {
 				await this.repository.update(page.id, {
 					path: update.newPath,
@@ -112,5 +128,104 @@ export class TypeOrmPageRepositoryAdapter implements IPageRepository {
 				} as Parameters<Repository<InfrastructurePage>['update']>[1]);
 			}
 		}
+	}
+
+	async replaceChapterPages(
+		chapterId: string,
+		images: PageImage[],
+	): Promise<void> {
+		await this.repository.manager.transaction(async (manager) => {
+			await this.lockChapter(manager, chapterId);
+			const repository = manager.getRepository(InfrastructurePage);
+			const storedPages = await repository.find({
+				where: { chapter: { id: chapterId } },
+				order: { index: 'ASC' },
+				withDeleted: true,
+			});
+			const activePages = storedPages.filter((page) => !page.deletedAt);
+
+			if (activePages.length === images.length) {
+				activePages.forEach((page, position) => {
+					page.path = images[position].path;
+					page.metadata = images[position].metadata ?? null;
+				});
+				await repository.save(activePages);
+				return;
+			}
+
+			// A DELETE that matches no row still locks the gap, and two new
+			// chapters finalized at the same time would deadlock on it.
+			if (storedPages.length > 0) {
+				await repository.delete({ chapter: { id: chapterId } });
+			}
+			await repository.save(
+				images.map((image, position) =>
+					repository.create({
+						path: image.path,
+						metadata: image.metadata ?? null,
+						index: position + 1,
+						chapter: { id: chapterId },
+					}),
+				),
+			);
+		});
+	}
+
+	/** Turns one page into `parts.length` consecutive pages, shifting the later ones. */
+	private async expandPage(
+		found: InfrastructurePage,
+		parts: PageImage[],
+	): Promise<void> {
+		const chapterId = found.chapter.id;
+
+		await this.repository.manager.transaction(async (manager) => {
+			await this.lockChapter(manager, chapterId);
+			const repository = manager.getRepository(InfrastructurePage);
+			// Read again under the lock: the index may have been shifted, and the
+			// path is gone if a redelivery or a re-scrape already replaced it.
+			const page = await repository.findOne({
+				where: { id: found.id, path: found.path },
+			});
+			if (!page) return;
+
+			// MySQL checks the unique key row by row, so the last page moves
+			// first. Soft-deleted pages hold their index too and move along.
+			await repository
+				.createQueryBuilder()
+				.update()
+				.set({ index: () => `\`index\` + ${parts.length - 1}` })
+				.where('chapterId = :chapterId', { chapterId })
+				.andWhere('`index` > :index', { index: page.index })
+				.orderBy('`index`', 'DESC')
+				.execute();
+
+			const [first, ...others] = parts;
+			await repository.update(page.id, {
+				path: first.path,
+				metadata: first.metadata ?? null,
+			});
+			await repository.insert(
+				others.map((part, position) => ({
+					path: part.path,
+					metadata: part.metadata ?? null,
+					index: page.index + position + 1,
+					chapter: { id: chapterId },
+				})),
+			);
+		});
+	}
+
+	/** Serializes the writers that renumber the pages of a chapter. */
+	private async lockChapter(
+		manager: EntityManager,
+		chapterId: string,
+	): Promise<void> {
+		await manager.getRepository(InfrastructureChapter).findOne({
+			select: { id: true },
+			where: { id: chapterId },
+			withDeleted: true,
+			loadEagerRelations: false,
+			lock: { mode: 'pessimistic_write' },
+		});
 	}
 }
