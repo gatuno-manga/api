@@ -20,6 +20,8 @@ export class TypeOrmChapterLookupAdapter implements IChapterLookup {
 			where: { id: In(chapterIds) },
 			relations: { book: true },
 			select: { id: true, book: { id: true } },
+			// A lagging replica would refuse a chapter created just now.
+			comment: 'force_master',
 		});
 
 		// The join skips a soft-deleted book, whose chapters stay behind (#123).
