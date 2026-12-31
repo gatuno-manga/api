@@ -1,7 +1,7 @@
 import { I_BOOK_READING_PROGRESS_REPOSITORY } from '@books/application/ports/book-reading-progress-repository.interface';
 import { BooksService } from '@books/application/services/books.service';
 import { BooksController } from '@books/infrastructure/http/controllers/books.controller';
-import { CacheModule, CacheTTL } from '@nestjs/cache-manager';
+import { CacheModule } from '@nestjs/cache-manager';
 import { ExecutionContext, INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { OptionalAuthGuard } from 'src/auth/infrastructure/framework/optional-auth.guard';
@@ -52,8 +52,6 @@ describe('BookListProgressInterceptor (GET /books)', () => {
 			.useValue(signInByHeader)
 			.compile();
 
-		// Keeps the list cached for the whole test.
-		CacheTTL(60_000)(BooksController.prototype.getAllBooks);
 		app = moduleRef.createNestApplication();
 		await app.init();
 	});

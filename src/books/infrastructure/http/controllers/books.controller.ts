@@ -45,7 +45,7 @@ export class BooksController {
 	@Permissions(PermissionsEnum.BOOKS_VIEW)
 	@Throttle({ long: { limit: 100, ttl: 60000 } })
 	@UseInterceptors(BookListProgressInterceptor, UserAwareCacheInterceptor)
-	@CacheTTL(180)
+	@CacheTTL(180_000)
 	@ApiDocsGetAllBooks()
 	@UseGuards(OptionalAuthGuard)
 	getAllBooks(
