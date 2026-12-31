@@ -15,4 +15,14 @@ describe('TypeOrmChapterLookupAdapter', () => {
 
 		expect([...bookIds]).toEqual([['chapter-2', 'book-2']]);
 	});
+
+	it('reads the primary, which already has a chapter created just now', async () => {
+		repository.find.mockResolvedValue([]);
+
+		await adapter.findBookIds(['chapter-1']);
+
+		expect(repository.find).toHaveBeenCalledWith(
+			expect.objectContaining({ comment: 'force_master' }),
+		);
+	});
 });
