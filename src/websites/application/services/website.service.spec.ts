@@ -123,6 +123,23 @@ describe('WebsiteService', () => {
 		});
 	});
 
+	describe('getByUrl', () => {
+		const registered = (url: string) =>
+			websiteRepositoryMock.findByUrl.mockImplementation(
+				async (host: string) => (host === url ? { url } : null),
+			);
+
+		it.each([
+			['example.com', 'example.com'],
+			['www.example.com', 'example.com'],
+			['www.example.com', 'www.example.com'],
+		])('finds, for %s, the website registered as %s', async (host, url) => {
+			registered(url);
+
+			await expect(service.getByUrl(host)).resolves.toEqual({ url });
+		});
+	});
+
 	describe('testScript', () => {
 		const scriptTest = { targetUrl: 'https://test.com', script: 'script' };
 
@@ -164,6 +181,32 @@ describe('WebsiteService', () => {
 				result: pages,
 			});
 		});
+
+		// The extraction accepts both formats, so the test must too.
+		it.each(['NEW_BOOK', 'UPDATE_BOOK'] as const)(
+			'accepts %s chapters as a list or as a list per language',
+			async (context) => {
+				const test = async (chapters: unknown) => {
+					scriptTestClientMock.send.mockReturnValue(
+						of({ title: 'Book', covers: [], chapters }),
+					);
+					return service.testScript({ ...scriptTest, context });
+				};
+
+				await expect(test([])).resolves.toMatchObject({
+					isValid: true,
+				});
+				await expect(
+					test({ 'pt-BR': [], 'en-US': [] }),
+				).resolves.toMatchObject({ isValid: true });
+				await expect(test({ 'pt-BR': 'one' })).resolves.toMatchObject({
+					isValid: false,
+				});
+				await expect(test(undefined)).resolves.toMatchObject({
+					isValid: false,
+				});
+			},
+		);
 
 		it('subscribes to the reply, without which every test is rejected', () => {
 			expect(

@@ -47,6 +47,7 @@ export class ChapterService {
 			.createQueryBuilder('chapter')
 			.leftJoinAndSelect('chapter.book', 'book')
 			.leftJoinAndSelect('chapter.pages', 'pages')
+			.leftJoinAndSelect('chapter.scanGroups', 'scanGroups')
 			.where('chapter.id = :id', { id: idChapter })
 			.getOne();
 

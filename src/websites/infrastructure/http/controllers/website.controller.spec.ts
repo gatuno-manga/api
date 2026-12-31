@@ -55,8 +55,29 @@ describe('WebsiteController (HTTP)', () => {
 			.expect(201);
 
 		expect(service.registerWebsite).toHaveBeenCalledWith(
-			expect.objectContaining(body),
+			expect.objectContaining({ ...body, url: 'example.com' }),
 		);
+	});
+
+	// Books and chapters look their website up by host: with a full URL, it
+	// would be registered and never found.
+	it('keeps only the host of the address, on update too', async () => {
+		await request(app.getHttpServer())
+			.patch(`/website/${WEBSITE_ID}`)
+			.send({ url: 'https://www.example.com/manga' })
+			.expect(200);
+
+		expect(service.update).toHaveBeenCalledWith(
+			WEBSITE_ID,
+			expect.objectContaining({ url: 'example.com' }),
+		);
+	});
+
+	it('rejects an address that has no host', async () => {
+		await request(app.getHttpServer())
+			.post('/website')
+			.send({ ...website, url: 'not a host' })
+			.expect(400);
 	});
 
 	// The scraper decodes headers as map[string]string: one bad value would
