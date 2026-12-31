@@ -5,6 +5,7 @@ import { ScrapingStatus } from '@books/domain/enums/scrapingStatus.enum';
 import { Book } from './book';
 import { ChapterComment } from './chapter-comment';
 import { Page } from './page';
+import { ScanGroup } from './scan-group';
 
 export class Chapter {
 	id: string;
@@ -23,6 +24,7 @@ export class Chapter {
 	book: Book;
 	pages: Page[];
 	comments: ChapterComment[];
+	scanGroups?: ScanGroup[];
 	isFinal: boolean;
 	createdAt: Date;
 	updatedAt: Date;

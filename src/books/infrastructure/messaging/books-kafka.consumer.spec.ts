@@ -7,6 +7,7 @@ import { I_COVER_REPOSITORY } from '@books/application/ports/cover-repository.in
 import { I_PAGE_REPOSITORY } from '@books/application/ports/page-repository.interface';
 import { BookContentUpdateService } from '@books/application/services/book-content-update.service';
 import { BookCreationService } from '@books/application/services/book-creation.service';
+import { ScanGroupService } from '@books/application/services/scan-group.service';
 import { BookEvents } from '@books/domain/constants/events.constant';
 import { ScrapingStatus } from '@books/domain/enums/scrapingStatus.enum';
 import { ChapterScrapingSharedService } from '@books/infrastructure/jobs/chapter-scraping.shared';
@@ -40,6 +41,7 @@ describe('BooksKafkaConsumer', () => {
 	>;
 	let eventEmitterMock: { emit: jest.Mock };
 	let bookCreationServiceMock: { createBook: jest.Mock };
+	let scanGroupServiceMock: { creditChapters: jest.Mock };
 	let chapterRepositoryMock: Record<'findById' | 'update', jest.Mock>;
 	let commentRepositoryMock: Record<'findById' | 'update', jest.Mock>;
 
@@ -79,6 +81,7 @@ describe('BooksKafkaConsumer', () => {
 				.fn()
 				.mockResolvedValue({ id: 'book-1', title: 'One Piece' }),
 		};
+		scanGroupServiceMock = { creditChapters: jest.fn() };
 		chapterRepositoryMock = { findById: jest.fn(), update: jest.fn() };
 		commentRepositoryMock = { findById: jest.fn(), update: jest.fn() };
 
@@ -92,6 +95,10 @@ describe('BooksKafkaConsumer', () => {
 				{
 					provide: BookCreationService,
 					useValue: bookCreationServiceMock,
+				},
+				{
+					provide: ScanGroupService,
+					useValue: scanGroupServiceMock,
 				},
 				// The real service: the chapter rules live in it.
 				ChapterScrapingSharedService,
@@ -438,6 +445,39 @@ describe('BooksKafkaConsumer', () => {
 				}),
 			);
 			expect(redisClientMock.del).not.toHaveBeenCalled();
+		});
+
+		it('credits the scan groups of the chapters of each language', async () => {
+			const scanGroups = [{ name: 'Alfa', url: 'https://alfa.com' }];
+
+			await consumer.handleNewBookScrapingCompleted([
+				kafkaMessage({
+					jobId: 'job-1',
+					targetUrl: 'https://site.com/book',
+					title: 'One Piece',
+					covers: [],
+					chapters: {
+						'en-US': [
+							{
+								title: 'One',
+								url: 'https://site.com/1',
+								index: 1,
+								scanGroups,
+							},
+						],
+					},
+				}),
+			]);
+
+			expect(scanGroupServiceMock.creditChapters).toHaveBeenCalledWith(
+				'book-1',
+				[
+					expect.objectContaining({
+						url: 'https://site.com/1',
+						scanGroups,
+					}),
+				],
+			);
 		});
 
 		it('names the job when the book cannot be created and goes on with the batch', async () => {

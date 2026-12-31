@@ -1,7 +1,7 @@
 import { IsStringRecord } from '@common/decorators/is-string-record.decorator';
-import { NormalizeUrl } from '@common/decorators/normalize-url.decorator';
+import { toWebsiteHost } from '@common/utils/url.utils';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { Type } from 'class-transformer';
+import { Transform, Type } from 'class-transformer';
 import {
 	IsArray,
 	IsBoolean,
@@ -75,11 +75,13 @@ export class CookieConfigDto {
 
 export class RegisterWebSiteDto {
 	@ApiProperty({
-		description: 'Website URL to scrape',
-		example: 'https://example.com/manga',
-		format: 'url',
+		description:
+			'Website host. A full URL is accepted, and only its host is kept, because books and chapters find their website by host',
+		example: 'example.com',
 	})
-	@NormalizeUrl()
+	@Transform(({ value }) =>
+		typeof value === 'string' ? toWebsiteHost(value) : value,
+	)
 	@IsUrl()
 	url: string;
 
@@ -126,7 +128,7 @@ export class RegisterWebSiteDto {
 	@ApiPropertyOptional({
 		description: `JavaScript code to extract all book info at once. Should return an object with:
 - covers: array of {url, title?} (capas do livro)
-- chapters: array of {title, url, index, isFinal?}
+- chapters: array of {title, url, index, isFinal?, scanGroups?: array of {name, url?}} OR an object mapping language codes to such arrays
 
 Example output:
 {
@@ -172,7 +174,7 @@ Example output:
 - authors: array of strings
 - tags: array of strings
 - covers: array of {url, title?}
-- chapters: array of {title, url, index, isFinal?} OR an object mapping language codes to such arrays (e.g., { "pt-BR": [...] })`,
+- chapters: array of {title, url, index, isFinal?, scanGroups?: array of {name, url?}} OR an object mapping language codes to such arrays (e.g., { "pt-BR": [...] })`,
 		example: `(() => ({
   title: document.querySelector('h1').innerText,
   description: document.querySelector('.desc').innerText,
