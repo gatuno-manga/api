@@ -15,7 +15,9 @@ import { AuthorBiography } from '@books/domain/entities/author-biography';
 import { BookFilterInput } from '@books/infrastructure/graphql/models/book-filter.input';
 import {
 	AuthorModel,
+	BOOK_READING_PROGRESS_DESCRIPTION,
 	BookModel,
+	BookReadingProgressModel,
 	CoverModel,
 	TagModel,
 } from '@books/infrastructure/graphql/models/book.model';
@@ -175,6 +177,23 @@ export class BookResolver {
 	async getBookTags(@Parent() book: BookModel): Promise<TagModel[]> {
 		const tags = await this.dataLoaderService.tagsLoader.load(book.id);
 		return tags as TagModel[];
+	}
+
+	// Resolved per request, outside the cached parent query, so it is always
+	// current and never leaves the reader it belongs to.
+	@ResolveField(() => BookReadingProgressModel, {
+		name: 'readingProgress',
+		nullable: true,
+		description: BOOK_READING_PROGRESS_DESCRIPTION,
+	})
+	async getReadingProgress(
+		@Parent() book: BookModel,
+		@GqlCurrentUser() user?: CurrentUserDto,
+	): Promise<BookReadingProgressModel | null> {
+		if (!user?.userId) return null;
+		return this.dataLoaderService
+			.readingProgressLoader(user.userId)
+			.load(book.id);
 	}
 
 	@ResolveField(() => PaginatedChapterResponseModel, { name: 'chapters' })
