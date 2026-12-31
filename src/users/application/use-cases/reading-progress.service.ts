@@ -17,7 +17,6 @@ import {
 } from '@users/domain/errors/reading-progress.errors';
 import { readingProgressCursor } from '@users/domain/reading-progress-cursor';
 import { ReadingProgress } from '@users/infrastructure/database/entities/reading-progress.entity';
-import { PRIMARY_READ } from '@users/infrastructure/database/repositories/typeorm-reading-progress.writer';
 import {
 	BulkReadingProgressDto,
 	ReadingProgressResponseDto,
@@ -231,7 +230,7 @@ export class ReadingProgressService {
 			order: { updatedAt: 'DESC' },
 			// After a write the cursor covers its stamp, so a lagging replica
 			// could hide older rows for good.
-			...(dto.progress.length > 0 ? { comment: PRIMARY_READ } : {}),
+			...(dto.progress.length > 0 ? { comment: 'force_master' } : {}),
 		});
 
 		const synced = [

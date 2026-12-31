@@ -9,7 +9,7 @@ import { SaveReadingProgressDto } from '@users/infrastructure/http/dto/reading-p
 import { And, In, LessThan, MoreThanOrEqual, Repository } from 'typeorm';
 
 /** ProxySQL sends a plain SELECT to a replica; this comment keeps it on the primary. */
-export const PRIMARY_READ = 'force_master';
+const PRIMARY_READ = 'force_master';
 
 const INSERT_STAMP = 'CURRENT_TIMESTAMP(3)';
 /** Database time, and always at least one millisecond after the previous stamp. */

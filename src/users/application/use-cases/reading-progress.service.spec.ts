@@ -390,6 +390,8 @@ describe('ReadingProgressService', () => {
 
 			const [options] = repository.find.mock.calls[0];
 			expect(options.where.chapterId.value).toEqual([chapterId]);
+			// The primary: a replica may not have what the cursor covers.
+			expect(options.comment).toBe('force_master');
 		});
 
 		it('lists accepted rows as synced and conflicts with both sides', async () => {
