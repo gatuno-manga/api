@@ -421,6 +421,46 @@ describe('BooksKafkaConsumer', () => {
 		});
 	});
 
+	describe('handleCoversScrapingFailed', () => {
+		const failure = {
+			jobId: 'job-1',
+			bookId: 'book-1',
+			error: 'SCRAPE_FAILED',
+			message: 'no cover could be stored',
+		};
+
+		it('marks the covers in PROCESS as ERROR so recovery retries them, and logs why', async () => {
+			const error = jest.spyOn(Logger.prototype, 'error');
+
+			await consumer.handleCoversScrapingFailed([kafkaMessage(failure)]);
+
+			expect(coverRepositoryMock.update).toHaveBeenCalledWith(
+				{
+					book: { id: 'book-1' },
+					scrapingStatus: ScrapingStatus.PROCESS,
+				},
+				{ scrapingStatus: ScrapingStatus.ERROR },
+			);
+			expect(error).toHaveBeenCalledWith(
+				expect.stringMatching(/book-1.*no cover could be stored/),
+			);
+			expect(redisClientMock.del).toHaveBeenCalledWith(
+				'lock:scraping:book:book-1',
+			);
+		});
+
+		it('leaves the covers of every other book alone when bookId is missing', async () => {
+			const { bookId: _, ...withoutBook } = failure;
+
+			await consumer.handleCoversScrapingFailed([
+				kafkaMessage(withoutBook),
+			]);
+
+			expect(coverRepositoryMock.update).not.toHaveBeenCalled();
+			expect(redisClientMock.del).not.toHaveBeenCalled();
+		});
+	});
+
 	it.each([
 		['handleChapterScrapingFailed', 'scraping.chapter.failed'],
 		['handleBookScrapingFailed', 'scraping.book.failed'],

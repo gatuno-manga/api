@@ -112,6 +112,13 @@ interface BookFailedPayload {
 	message?: string;
 }
 
+interface CoversFailedPayload {
+	jobId?: string;
+	bookId?: string;
+	error: string;
+	message?: string;
+}
+
 interface TextMirroringCompletedPayload {
 	entityId: string;
 	source: 'CHAPTER' | 'COMMENT';
@@ -564,12 +571,18 @@ export class BooksKafkaConsumer {
 		const messageArray = Array.isArray(messages) ? messages : [messages];
 
 		for (const message of messageArray) {
-			const data = this.parseMessage<{ bookId: string; error: string }>(
-				message,
-			);
+			const data = this.parseMessage<CoversFailedPayload>(message);
 			if (!data) continue;
 
-			const { bookId } = data;
+			const { jobId, bookId } = data;
+
+			this.logger.error(
+				`Scraping de capas do livro ${bookId || 'desconhecido'} falhou (Job: ${jobId || 'N/A'}): ${data.message || data.error}`,
+			);
+
+			// O TypeORM ignora um critério undefined: sem o bookId, o update
+			// marcaria como ERROR as capas em PROCESS de todos os livros.
+			if (!bookId) continue;
 
 			try {
 				await this.coverRepository.update(
