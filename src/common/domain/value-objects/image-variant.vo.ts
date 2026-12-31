@@ -5,3 +5,13 @@ export type ImageVariant = {
 	path: string;
 	metadata?: ImageMetadata;
 };
+
+export function findSmallestVariant(
+	variants: ImageVariant[] | null | undefined,
+): ImageVariant | null {
+	return (variants ?? []).reduce<ImageVariant | null>(
+		(smallest, variant) =>
+			!smallest || variant.width < smallest.width ? variant : smallest,
+		null,
+	);
+}
