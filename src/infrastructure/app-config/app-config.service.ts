@@ -320,7 +320,7 @@ export class AppConfigService {
 		};
 	}
 
-	/** Broker port and TLS flag told to clients; port 0, from any variable, tells them nothing. */
+	/** Broker port and TLS flag told to clients. An advertised, public or TLS port 0 tells them nothing. */
 	get advertisedBroker(): { port: number; tls: boolean } | undefined {
 		const tls =
 			this.optional<boolean>('NANOMQ_ADVERTISED_TLS') ??
