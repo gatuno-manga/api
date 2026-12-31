@@ -93,7 +93,7 @@ export class TextProcessingProcessor
 				entityId: entityId,
 				source: source,
 				format: format,
-				urls: externalUrls,
+				imageUrls: externalUrls,
 				uploadTarget: {
 					bucket: StorageBucket.PROCESSING,
 				},

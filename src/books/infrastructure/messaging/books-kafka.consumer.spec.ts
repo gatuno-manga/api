@@ -461,6 +461,90 @@ describe('BooksKafkaConsumer', () => {
 		});
 	});
 
+	describe('handleTextMirroringCompleted', () => {
+		const mirrored = (urlMap: Record<string, string>, source = 'CHAPTER') =>
+			kafkaMessage({
+				jobId: 'job-1',
+				entityId: 'text-1',
+				source,
+				urlMap,
+			});
+
+		it('points the image to its final file, since the one in processing/ is deleted', async () => {
+			chapterRepositoryMock.findById.mockResolvedValue({
+				content: '<img src="https://cdn.test/a.png">',
+			});
+
+			await consumer.handleTextMirroringCompleted([
+				mirrored({
+					'https://cdn.test/a.png': 'processing/ab/uuid.jpg',
+				}),
+			]);
+
+			expect(chapterRepositoryMock.update).toHaveBeenCalledWith(
+				'text-1',
+				{
+					content:
+						'<img src="https://files.gatuno.test/books/ab/uuid.webp">',
+				},
+			);
+		});
+
+		it('updates the comment, not a chapter, when the text is a comment', async () => {
+			commentRepositoryMock.findById.mockResolvedValue({
+				content: '![a](https://cdn.test/a.png)',
+			});
+
+			await consumer.handleTextMirroringCompleted([
+				mirrored(
+					{ 'https://cdn.test/a.png': 'processing/ab/uuid.jpg' },
+					'COMMENT',
+				),
+			]);
+
+			expect(commentRepositoryMock.update).toHaveBeenCalledWith(
+				'text-1',
+				{
+					content:
+						'![a](https://files.gatuno.test/books/ab/uuid.webp)',
+				},
+			);
+			expect(chapterRepositoryMock.update).not.toHaveBeenCalled();
+		});
+
+		it('does not corrupt a URL that starts with another one, mirrored or not', async () => {
+			chapterRepositoryMock.findById.mockResolvedValue({
+				content:
+					'![](https://cdn.test/1) ![](https://cdn.test/10) ![](https://cdn.test/1?w=2)',
+			});
+
+			await consumer.handleTextMirroringCompleted([
+				mirrored({
+					'https://cdn.test/1': 'processing/aa/one.jpg',
+					'https://cdn.test/10': 'processing/bb/ten.jpg',
+				}),
+			]);
+
+			expect(chapterRepositoryMock.update).toHaveBeenCalledWith(
+				'text-1',
+				{
+					content:
+						'![](https://files.gatuno.test/books/aa/one.webp) ![](https://files.gatuno.test/books/bb/ten.webp) ![](https://cdn.test/1?w=2)',
+				},
+			);
+		});
+
+		it('leaves the text alone when no image was mirrored', async () => {
+			chapterRepositoryMock.findById.mockResolvedValue({
+				content: '<img src="https://cdn.test/a.png">',
+			});
+
+			await consumer.handleTextMirroringCompleted([mirrored({})]);
+
+			expect(chapterRepositoryMock.update).not.toHaveBeenCalled();
+		});
+	});
+
 	it.each([
 		['handleChapterScrapingFailed', 'scraping.chapter.failed'],
 		['handleBookScrapingFailed', 'scraping.book.failed'],

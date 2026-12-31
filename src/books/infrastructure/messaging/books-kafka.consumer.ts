@@ -29,6 +29,8 @@ import { ScrapingStatus } from '@books/domain/enums/scrapingStatus.enum';
 import { ChapterScrapingSharedService } from '@books/infrastructure/jobs/chapter-scraping.shared';
 import { StorageBucket } from '@common/enum/storage-bucket.enum';
 import { MediaUrlService } from '@common/services/media-url.service';
+import { toProcessedImagePath } from '@common/utils/image.utils';
+import { replaceUrl } from '@common/utils/url.utils';
 import { Controller, Inject, Logger } from '@nestjs/common';
 import { EventPattern, Payload } from '@nestjs/microservices';
 import { KafkaMessage } from 'kafkajs';
@@ -701,11 +703,11 @@ export class BooksKafkaConsumer {
 				if (!content) continue;
 
 				const internalUrlMap = new Map<string, string>();
-				for (const [originalUrl, pathValue] of Object.entries(urlMap)) {
-					const internalPath = pathValue;
-
+				for (const [originalUrl, rawPath] of Object.entries(urlMap)) {
+					// O file-processor apaga o arquivo de "processing/" ao concluir
+					// e nada reescreve o texto depois: grava já o destino final.
 					const internalUrl = this.mediaUrlService.resolveUrl(
-						internalPath,
+						toProcessedImagePath(rawPath),
 						StorageBucket.BOOKS,
 					);
 					internalUrlMap.set(originalUrl, internalUrl);
@@ -713,10 +715,19 @@ export class BooksKafkaConsumer {
 
 				let updatedContent = content;
 				internalUrlMap.forEach((internalUrl, originalUrl) => {
-					updatedContent = updatedContent
-						.split(originalUrl)
-						.join(internalUrl);
+					updatedContent = replaceUrl(
+						updatedContent,
+						originalUrl,
+						internalUrl,
+					);
 				});
+
+				if (updatedContent === content) {
+					this.logger.warn(
+						`Nenhuma URL de imagem substituída em ${source}: ${entityId}`,
+					);
+					continue;
+				}
 
 				if (source === 'CHAPTER') {
 					await this.chapterRepository.update(entityId, {
