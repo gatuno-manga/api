@@ -114,6 +114,70 @@ describe('TypeOrmCoverRepositoryAdapter', () => {
 				variants,
 			});
 		});
+
+		const variant = (path: string, width: number) => ({
+			width,
+			path: `${path}_w${width}.webp`,
+		});
+
+		it.each(['ab/uuid.webp', 'books/ab/uuid.webp'])(
+			'keeps the variants already stored for %s when only the missing ones are generated',
+			async (url) => {
+				mockRepository.find.mockResolvedValue([
+					{
+						id: 'cover-1',
+						url,
+						variants: [
+							variant('ab/uuid', 600),
+							variant('ab/uuid', 300),
+						],
+					},
+				]);
+
+				await adapter.updateBatch([
+					{
+						oldPath: 'ab/uuid.webp',
+						newPath: 'ab/uuid.webp',
+						variants: [
+							variant('ab/uuid', 150),
+							variant('ab/uuid', 75),
+						],
+					},
+				]);
+
+				expect(mockRepository.update).toHaveBeenCalledWith('cover-1', {
+					url: 'ab/uuid.webp',
+					variants: [600, 300, 150, 75].map((width) =>
+						variant('ab/uuid', width),
+					),
+				});
+			},
+		);
+
+		it('drops the variants of the previous image when the cover gets a new one', async () => {
+			mockRepository.find.mockResolvedValue([
+				{
+					id: 'cover-1',
+					url: 'ab/old.webp',
+					originalUrl: 'https://source/cover.jpg',
+					variants: [variant('ab/old', 600), variant('ab/old', 300)],
+				},
+			]);
+
+			await adapter.updateBatch([
+				{
+					oldPath: 'processing/cd/new.jpg',
+					newPath: 'cd/new.webp',
+					originalUrl: 'https://source/cover.jpg',
+					variants: [variant('cd/new', 150)],
+				},
+			]);
+
+			expect(mockRepository.update).toHaveBeenCalledWith('cover-1', {
+				url: 'cd/new.webp',
+				variants: [variant('cd/new', 150)],
+			});
+		});
 	});
 
 	describe('save', () => {
