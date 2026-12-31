@@ -188,7 +188,7 @@ O EMQX passa a usar o certificado renovado em cerca de 2 minutos, sem reiniciar.
 | `NANOMQ_TLS_CERT_DIR` | Pasta do host com `fullchain.pem` e `privkey.pem`. | `./emqx/certs` |
 | `NANOMQ_WS_PORT` | Porta MQTT sobre WebSocket. | `8083` |
 | `NANOMQ_PUBLIC_PORT` | Porta MQTT sem TLS anunciada aos clientes. O Compose a preenche com `NANOMQ_PORT`. | `NANOMQ_PORT` |
-| `NANOMQ_ADVERTISED_PORT` | Sobrescreve a porta anunciada aos clientes (proxy ou broker externo). `0` não anuncia broker. | — |
+| `NANOMQ_ADVERTISED_PORT` | Sobrescreve a porta anunciada aos clientes (proxy ou broker externo). `0` não anuncia broker. | - |
 | `NANOMQ_ADVERTISED_TLS` | Sobrescreve se a porta anunciada usa TLS. | `NANOMQ_TLS_ENABLED` |
 | `VAPID_PUBLIC_KEY` | Chave pública VAPID do Web Push (`npx web-push generate-vapid-keys`). | - |
 | `VAPID_PRIVATE_KEY` | Chave privada VAPID do Web Push. | - |
