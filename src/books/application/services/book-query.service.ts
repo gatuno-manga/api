@@ -76,7 +76,7 @@ import { Job, Queue } from 'bullmq';
 import { isUUID } from 'class-validator';
 import { Meilisearch } from 'meilisearch';
 import { ImageMetadata } from 'src/common/domain/value-objects/image-metadata.vo';
-import { ImageVariant } from 'src/common/domain/value-objects/image-variant.vo';
+import { findSmallestVariant } from 'src/common/domain/value-objects/image-variant.vo';
 import { PaginationMode } from 'src/common/enum/pagination-mode.enum';
 import { StorageBucket } from 'src/common/enum/storage-bucket.enum';
 import { CursorPageDto } from 'src/common/pagination/cursor-page.dto';
@@ -242,12 +242,7 @@ export class BookQueryService {
 			};
 		}
 
-		const smallestVariant = (
-			cover.variants || []
-		).reduce<ImageVariant | null>((smallest, variant) => {
-			if (!smallest || variant.width < smallest.width) return variant;
-			return smallest;
-		}, null);
+		const smallestVariant = findSmallestVariant(cover.variants);
 
 		if (smallestVariant) {
 			return {

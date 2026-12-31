@@ -17,6 +17,7 @@ import {
 	ResolveField,
 	Resolver,
 } from '@nestjs/graphql';
+import { findSmallestVariant } from 'src/common/domain/value-objects/image-variant.vo';
 import { PageDto } from 'src/common/pagination/page.dto';
 
 @Resolver(() => CollectionModel)
@@ -70,6 +71,8 @@ export class CollectionResolver {
 			r.covers.map((cover) => ({
 				id: cover.id,
 				url: cover.url,
+				thumbnailUrl:
+					findSmallestVariant(cover.variants)?.path ?? cover.url,
 				isMain: cover.selected,
 				metadata: cover.metadata,
 			})),
