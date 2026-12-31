@@ -182,6 +182,59 @@ describe('Access to chapters of a restricted book (e2e)', () => {
 		]);
 	});
 
+	it('refuses to read or write comments on its chapter', async () => {
+		const path = `/chapters/${restrictedBook.chapterId}/comments`;
+		const comment = (user: { token: string }, target = path) =>
+			send(
+				request(app.getHttpServer())
+					.post(`/api${target}`)
+					.send({ content: 'hi' }),
+				user.token,
+			);
+		const { body } = await comment(granted).expect(201);
+
+		await get(path).expect(403);
+		await get(path, reader.token).expect(403);
+		await comment(reader).expect(403);
+		await comment(reader, `${path}/${body.id}/replies`).expect(403);
+		const listed = await get(path, granted.token).expect(200);
+		expect(listed.body.data).toHaveLength(1);
+	});
+
+	it('refuses its comments through GraphQL', async () => {
+		const query = `{ bookComments(chapterId: "${restrictedBook.chapterId}") { total } }`;
+
+		const { body } = await send(
+			request(app.getHttpServer()).post('/api/graphql').send({ query }),
+			reader.token,
+		);
+
+		expect(body.errors).toHaveLength(1);
+	});
+
+	it('syncs a comment on an open book even when another one is refused', async () => {
+		const { body } = await send(
+			request(app.getHttpServer())
+				.post('/api/sync')
+				.send({
+					comments: [restrictedBook, openBook].map(
+						({ chapterId }) => ({
+							chapterId,
+							content: 'offline',
+							isPublic: true,
+						}),
+					),
+				}),
+			reader.token,
+		);
+
+		expect(
+			body.comments.map(
+				({ chapterId }: { chapterId: string }) => chapterId,
+			),
+		).toEqual([openBook.chapterId]);
+	});
+
 	it('refuses to download it, whole or by chapter', async () => {
 		const chapter = `/chapters/${restrictedBook.chapterId}/download`;
 		const book = `/books/${restrictedBook.id}/download`;
@@ -195,5 +248,22 @@ describe('Access to chapters of a restricted book (e2e)', () => {
 		// Its chapter has no pages, which is only found out after the check.
 		await get(chapter, granted.token).expect(404);
 		await get(book, granted.token).expect(404);
+	});
+
+	it('still lets a user delete their comment after losing the book', async () => {
+		const path = `/api/chapters/${restrictedBook.chapterId}/comments`;
+		const { body } = await send(
+			request(app.getHttpServer()).post(path).send({ content: 'mine' }),
+			granted.token,
+		).expect(201);
+		await dataSource
+			.getRepository(AccessPolicy)
+			.delete({ bookId: restrictedBook.id });
+
+		await get(path.replace('/api', ''), granted.token).expect(403);
+		await send(
+			request(app.getHttpServer()).delete(`${path}/${body.id}`),
+			granted.token,
+		).expect(200);
 	});
 });
