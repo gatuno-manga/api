@@ -62,6 +62,9 @@ export class BooksImageUpdateStrategy implements ImageUpdateStrategy {
 						path: r.targetPath,
 						metadata: r.metadata,
 					}));
+				const parts = event.results
+					.filter((r) => r.kind === 'part')
+					.map((r) => ({ path: r.targetPath, metadata: r.metadata }));
 
 				return {
 					oldPath: this.resolveOldPath(
@@ -72,16 +75,14 @@ export class BooksImageUpdateStrategy implements ImageUpdateStrategy {
 					metadata: original.metadata,
 					originalUrl: event.originalUrl,
 					variants: variants.length > 0 ? variants : undefined,
+					parts: parts.length > 1 ? parts : undefined,
 				};
 			});
 
 		if (updates.length === 0) return;
 
-		await Promise.all([
-			this.pageRepository.updateBatch(updates),
-			this.coverRepository.updateBatch(updates),
-		]);
-
+		// O cache vem antes do banco: se as páginas ainda não foram gravadas,
+		// finalizeChapterScraping encontra o resultado aqui depois de gravá-las.
 		const redis = this.redisService.getClient();
 		const cachePromises = updates.map((update) => {
 			const cacheKey = `pending_optimization:${update.oldPath}`;
@@ -91,6 +92,7 @@ export class BooksImageUpdateStrategy implements ImageUpdateStrategy {
 					path: update.newPath,
 					metadata: update.metadata,
 					variants: update.variants,
+					parts: update.parts,
 				}),
 				'EX',
 				3600,
@@ -98,5 +100,10 @@ export class BooksImageUpdateStrategy implements ImageUpdateStrategy {
 		});
 
 		await Promise.all(cachePromises);
+
+		await Promise.all([
+			this.pageRepository.updateBatch(updates),
+			this.coverRepository.updateBatch(updates),
+		]);
 	}
 }

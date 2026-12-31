@@ -4,6 +4,7 @@ import { I_BOOK_REPOSITORY } from '@books/application/ports/book-repository.inte
 import { I_CHAPTER_COMMENT_REPOSITORY } from '@books/application/ports/chapter-comment-repository.interface';
 import { I_CHAPTER_REPOSITORY } from '@books/application/ports/chapter-repository.interface';
 import { I_COVER_REPOSITORY } from '@books/application/ports/cover-repository.interface';
+import { I_PAGE_REPOSITORY } from '@books/application/ports/page-repository.interface';
 import { BookContentUpdateService } from '@books/application/services/book-content-update.service';
 import { BookCreationService } from '@books/application/services/book-creation.service';
 import { BookEvents } from '@books/domain/constants/events.constant';
@@ -18,6 +19,7 @@ import { getRepositoryToken } from '@nestjs/typeorm';
 import { WebsiteService } from '@websites/application/services/website.service';
 import { KafkaMessage } from 'kafkajs';
 import { Not } from 'typeorm';
+import { TypeOrmPageRepositoryAdapter } from '../database/adapters/typeorm-page-repository.adapter';
 import { Chapter } from '../database/entities/chapter.entity';
 import { Cover } from '../database/entities/cover.entity';
 import { Page } from '../database/entities/page.entity';
@@ -99,7 +101,24 @@ describe('BooksKafkaConsumer', () => {
 				},
 				{
 					provide: getRepositoryToken(Page),
-					useValue: pageEntityRepositoryMock,
+					useValue: {
+						...pageEntityRepositoryMock,
+						manager: {
+							transaction: (
+								work: (manager: unknown) => unknown,
+							) =>
+								work({
+									getRepository: (entity: unknown) =>
+										entity === Page
+											? pageEntityRepositoryMock
+											: chapterEntityRepositoryMock,
+								}),
+						},
+					},
+				},
+				{
+					provide: I_PAGE_REPOSITORY,
+					useClass: TypeOrmPageRepositoryAdapter,
 				},
 				{ provide: 'SCRAPER_SERVICE', useValue: {} },
 				{ provide: WebsiteService, useValue: {} },
