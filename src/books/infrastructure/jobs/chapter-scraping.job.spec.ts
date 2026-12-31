@@ -1,8 +1,9 @@
+import { ScrapingStatus } from '@books/domain/enums/scrapingStatus.enum';
 import { Chapter } from '@books/infrastructure/database/entities/chapter.entity';
 import { Test, type TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
 import { AppConfigService } from 'src/infrastructure/app-config/app-config.service';
-import { DataSource } from 'typeorm';
+import { DataSource, Not } from 'typeorm';
 import { ChapterScrapingJob } from './chapter-scraping.job';
 import { ChapterScrapingSharedService } from './chapter-scraping.shared';
 
@@ -27,7 +28,7 @@ describe('ChapterScrapingJob', () => {
 		processChapterPages: jest.fn(),
 		requestScrapingViaGo: jest.fn(),
 		emitStartedEvent: jest.fn(),
-		emitFailedEvent: jest.fn(),
+		failChapterScraping: jest.fn(),
 	};
 
 	beforeEach(async () => {
@@ -39,6 +40,7 @@ describe('ChapterScrapingJob', () => {
 			manager: {
 				findOne: jest.fn(),
 				save: jest.fn(),
+				update: jest.fn().mockResolvedValue({ affected: 1 }),
 			},
 		};
 		mockDataSource.createQueryRunner.mockReturnValue(mockQueryRunner);
@@ -101,6 +103,36 @@ describe('ChapterScrapingJob', () => {
 		expect(mockQueryRunner.release).toHaveBeenCalled();
 	});
 
+	it('spends one attempt and marks the chapter as PROCESS before asking for the scrape', async () => {
+		const steps: string[] = [];
+		mockQueryRunner.manager.update.mockImplementation(async () => {
+			steps.push('update');
+			return { affected: 1 };
+		});
+		mockQueryRunner.manager.findOne.mockImplementation(async () => {
+			steps.push('read');
+			return { id: 'chapter-1' };
+		});
+		mockChapterScrapingShared.requestScrapingViaGo.mockImplementation(
+			async () => {
+				steps.push('request');
+			},
+		);
+
+		await jobProcessor.process({ id: 'job-1', data: 'chapter-1' } as any);
+
+		expect(steps).toEqual(['update', 'read', 'request']);
+		const [entity, criteria, changes] =
+			mockQueryRunner.manager.update.mock.calls[0];
+		expect(entity).toBe(Chapter);
+		expect(criteria).toEqual({
+			id: 'chapter-1',
+			scrapingStatus: Not(ScrapingStatus.READY),
+		});
+		expect(changes.scrapingStatus).toBe(ScrapingStatus.PROCESS);
+		expect(changes.retries()).toBe('retries + 1');
+	});
+
 	it('throws when chapter does not exist and still releases query runner', async () => {
 		mockQueryRunner.manager.findOne.mockResolvedValue(null);
 
@@ -112,5 +144,28 @@ describe('ChapterScrapingJob', () => {
 		).rejects.toThrow('Capítulo com ID missing-chapter não encontrado.');
 
 		expect(mockQueryRunner.release).toHaveBeenCalled();
+	});
+
+	it('does not scrape again a chapter that got ready while its job waited', async () => {
+		mockQueryRunner.manager.update.mockResolvedValue({ affected: 0 });
+		mockQueryRunner.manager.findOne.mockResolvedValue({ id: 'chapter-1' });
+
+		await jobProcessor.process({ id: 'job-1', data: 'chapter-1' } as any);
+
+		expect(
+			mockChapterScrapingShared.requestScrapingViaGo,
+		).not.toHaveBeenCalled();
+	});
+
+	it('does not leave the chapter in PROCESS when the job fails', async () => {
+		await jobProcessor.onFailed({
+			id: 'job-1',
+			data: 'chapter-1',
+			failedReason: 'database is down',
+		} as any);
+
+		expect(
+			mockChapterScrapingShared.failChapterScraping,
+		).toHaveBeenCalledWith('chapter-1', 'database is down');
 	});
 });

@@ -80,6 +80,7 @@ export class ChapterScrapingSharedService implements OnModuleInit {
 				this.logger.error(
 					`Capítulo ${chapter.id} não possui URL original para scraping.`,
 				);
+				await this.failRequest(chapter, 'Capítulo sem URL original');
 				return false;
 			}
 			const host = new URL(chapter.originalUrl).hostname;
@@ -89,6 +90,10 @@ export class ChapterScrapingSharedService implements OnModuleInit {
 				this.logger.warn(
 					`No scraping configuration found for website: ${host}`,
 				);
+				await this.failRequest(
+					chapter,
+					`Website ${host} não cadastrado`,
+				);
 				return false;
 			}
 
@@ -96,6 +101,7 @@ export class ChapterScrapingSharedService implements OnModuleInit {
 				this.logger.warn(
 					`Website ${host} is inactive for scraping. Skipping chapter ${chapter.id}.`,
 				);
+				await this.failRequest(chapter, `Website ${host} inativo`);
 				return false;
 			}
 
@@ -127,15 +133,16 @@ export class ChapterScrapingSharedService implements OnModuleInit {
 				`Falha ao disparar scraping do capítulo ${chapter.id}: ${errorMessage}`,
 			);
 
-			const lockKey = `lock:scraping:chapter:${chapter.id}`;
-			await this.redisService.getClient().del(lockKey);
-
-			chapter.scrapingStatus = ScrapingStatus.ERROR;
-			await this.chapterRepository.save(chapter);
-
-			this.emitFailedEvent(chapter, errorMessage);
+			await this.failRequest(chapter, errorMessage);
 			return false;
 		}
+	}
+
+	private async failRequest(chapter: Chapter, error: string): Promise<void> {
+		await this.failChapterScraping(chapter.id, error);
+
+		const lockKey = `lock:scraping:chapter:${chapter.id}`;
+		await this.redisService.getClient().del(lockKey);
 	}
 
 	/**
@@ -160,13 +167,14 @@ export class ChapterScrapingSharedService implements OnModuleInit {
 	}
 
 	/**
-	 * Marca como ERROR um capítulo cujo scraping falhou no microserviço, para que
-	 * a recuperação tente de novo. As páginas existentes não são alteradas.
+	 * Marca como ERROR um capítulo cujo scraping falhou, para que a recuperação
+	 * tente de novo. As páginas existentes não são alteradas.
 	 */
 	async failChapterScraping(chapterId: string, error: string): Promise<void> {
 		// Na primeira assinatura do tópico o consumer lê as falhas antigas ainda
 		// retidas, e uma mensagem pode ser reentregue: nenhuma das duas pode
-		// derrubar um capítulo que já foi concluído depois dela.
+		// derrubar um capítulo que já foi concluído depois dela. É um UPDATE direto
+		// porque o save() compara com uma réplica, que pode estar atrasada.
 		const { affected } = await this.chapterRepository.update(
 			{ id: chapterId, scrapingStatus: Not(ScrapingStatus.READY) },
 			{ scrapingStatus: ScrapingStatus.ERROR },
