@@ -17,6 +17,19 @@ import { OrderDirection } from 'src/common/enum/order-direction.enum';
 import { DataSource, Repository } from 'typeorm';
 import { TypeOrmBookRepositoryAdapter } from './typeorm-book-repository.adapter';
 
+/** Never connected: only builds the SQL. */
+const buildOfflineDataSource = async () => {
+	const dataSource = new DataSource({
+		type: 'mysql',
+		database: 'gatuno',
+		entities: [`${__dirname}/../../../../**/*.entity.ts`],
+	});
+	await (
+		dataSource as unknown as { buildMetadatas(): Promise<void> }
+	).buildMetadatas();
+	return dataSource;
+};
+
 describe('TypeOrmBookRepositoryAdapter', () => {
 	let adapter: TypeOrmBookRepositoryAdapter;
 	let _repository: jest.Mocked<Repository<InfrastructureBook>>;
@@ -552,15 +565,7 @@ describe('TypeOrmBookRepositoryAdapter', () => {
 		let dataSource: DataSource;
 
 		beforeAll(async () => {
-			// Never connected: only builds the SQL.
-			dataSource = new DataSource({
-				type: 'mysql',
-				database: 'gatuno',
-				entities: [`${__dirname}/../../../../**/*.entity.ts`],
-			});
-			await (
-				dataSource as unknown as { buildMetadatas(): Promise<void> }
-			).buildMetadatas();
+			dataSource = await buildOfflineDataSource();
 		});
 
 		const draw = async (
@@ -654,6 +659,28 @@ describe('TypeOrmBookRepositoryAdapter', () => {
 			await expect(
 				adapter.findRandom(new BookPageOptionsDto(), accessContext, []),
 			).rejects.toThrow('Unknown column');
+		});
+	});
+
+	describe('findAllInProcess', () => {
+		it('should return a book once however many of its chapters are in process, leaving out deleted ones', async () => {
+			const dataSource = await buildOfflineDataSource();
+			const queryBuilder = dataSource
+				.getRepository(InfrastructureBook)
+				.createQueryBuilder('book');
+			jest.spyOn(queryBuilder, 'getMany').mockResolvedValue([]);
+			mockRepository.createQueryBuilder.mockReturnValueOnce(queryBuilder);
+
+			await adapter.findAllInProcess();
+
+			const [sql, parameters] = queryBuilder.getQueryAndParameters();
+			expect(sql).not.toContain('JOIN');
+			expect(sql).toMatch(
+				/EXISTS \(SELECT 1 FROM `chapters` `chapter` WHERE .*`chapter`\.`bookId` = `book`\.`id`/,
+			);
+			expect(sql).toContain('`chapter`.`deletedAt` IS NULL');
+			expect(sql).toContain('`book`.`deletedAt` IS NULL');
+			expect(parameters).toEqual(['process']);
 		});
 	});
 
