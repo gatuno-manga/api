@@ -1,3 +1,4 @@
+import { IsStringRecord } from '@common/decorators/is-string-record.decorator';
 import { NormalizeUrl } from '@common/decorators/normalize-url.decorator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
@@ -190,6 +191,20 @@ Example output:
 
 	@ApiPropertyOptional({
 		description:
+			'JavaScript function that gets the chapter images from the website API, without opening the page. It receives { targetUrl } (the chapter URL) and returns, or resolves to, an ordered array of absolute image URLs. When set, selector is ignored for chapters.',
+		example: `async ({ targetUrl }) => {
+  const id = new URL(targetUrl).pathname.split('/').pop();
+  const response = await fetch('https://api.example.com/chapters/' + id);
+  const { pages } = await response.json();
+  return pages.map((page) => 'https://cdn.example.com/' + page);
+}`,
+	})
+	@IsString()
+	@IsOptional()
+	chapterExtractScript?: string;
+
+	@ApiPropertyOptional({
+		description:
 			'Optional concurrency limit for simultaneous scrapes of this site. Null or omitted = unlimited',
 		example: 3,
 	})
@@ -333,4 +348,15 @@ Example output:
 	@IsOptional()
 	@IsString()
 	proxyUrl?: string;
+
+	@ApiPropertyOptional({
+		description:
+			'HTTP headers the scraper sends while scraping this website. Keys and values as strings; a "User-Agent" entry replaces the default one. They go with every request, including image downloads from other hosts, so do not store credentials those hosts must not see.',
+		type: 'object',
+		additionalProperties: { type: 'string' },
+		example: { Referer: 'https://example.com/' },
+	})
+	@IsOptional()
+	@IsStringRecord()
+	headers?: Record<string, string>;
 }

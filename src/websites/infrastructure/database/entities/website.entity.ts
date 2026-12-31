@@ -75,6 +75,17 @@ export class Website {
 	})
 	newBookExtractScript: string;
 
+	/**
+	 * Script que obtém as imagens do capítulo pela API do site.
+	 * É uma função que recebe { targetUrl } e retorna um array ordenado de URLs
+	 * absolutas. Quando preenchido, o seletor é ignorado nos capítulos.
+	 */
+	@Column({
+		type: 'text',
+		nullable: true,
+	})
+	chapterExtractScript: string | null;
+
 	@Column({
 		type: 'int',
 		nullable: true,
@@ -196,6 +207,17 @@ export class Website {
 		nullable: true,
 	})
 	proxyUrl: string | null;
+
+	/**
+	 * Cabeçalhos enviados pelo scraper em toda requisição da extração,
+	 * inclusive no download de imagens de outros hosts.
+	 * Ex: { "Referer": "https://site.com/", "User-Agent": "..." }
+	 */
+	@Column({
+		type: 'json',
+		nullable: true,
+	})
+	headers: Record<string, string> | null;
 
 	@CreateDateColumn()
 	createdAt: Date;
