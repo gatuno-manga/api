@@ -3,6 +3,7 @@ import { COVER_VARIANT_WIDTHS } from '@books/domain/constants/cover.constants';
 import { StorageBucket } from '@common/enum/storage-bucket.enum';
 import { toProcessedImagePath } from '@common/utils/image.utils';
 import type { EventPublisherPort } from '@files/application/ports/event-publisher.port';
+import { stripTargetBucketPrefix } from '@files/application/strategies/image-update/image-update.strategy';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 
@@ -149,12 +150,14 @@ export class ImageReprocessingService {
 		batchSize: number,
 	): Promise<number> {
 		const missingVariantsClause = table.widths
-			? ` OR (variants IS NULL AND JSON_EXTRACT(metadata, '$.width') >= ${Math.min(...table.widths)})`
+			? ` OR (variants IS NULL AND JSON_EXTRACT(metadata, '$.width') > ${Math.min(...table.widths)})`
 			: '';
 
 		const sql = [
 			`SELECT id, ${table.pathColumn} as path FROM ${table.name}`,
 			`WHERE ${table.pathColumn} != ''`,
+			`AND ${table.pathColumn} != 'null'`,
+			`AND ${table.pathColumn} NOT LIKE '%/null'`,
 			`AND ${table.pathColumn} NOT LIKE 'processing/%'`,
 			`AND ${table.pathColumn} NOT LIKE 'http%'${notDeletedClause(table)}`,
 			`AND ((metadata IS NULL OR JSON_EXTRACT(metadata, '$.pHash') IS NULL)${missingVariantsClause})`,
@@ -167,9 +170,10 @@ export class ImageReprocessingService {
 
 		let requested = 0;
 		for (const record of records) {
+			const key = stripTargetBucketPrefix(record.path, table.bucket);
 			const published = await this.publish(table, {
-				rawPath: `${table.bucket}/${record.path}`,
-				targetPath: record.path,
+				rawPath: `${table.bucket}/${key}`,
+				targetPath: key,
 				isBackfill: true,
 			});
 			if (published) requested++;
@@ -227,7 +231,11 @@ export class ImageReprocessingService {
 			return false;
 		}
 
-		if (!cover.path) {
+		if (
+			!cover.path ||
+			cover.path === 'null' ||
+			cover.path.endsWith('/null')
+		) {
 			this.logger.warn(
 				`Capa ${coverId} não tem imagem salva, não pode ser reprocessada.`,
 			);
@@ -249,9 +257,10 @@ export class ImageReprocessingService {
 			});
 		}
 
+		const key = stripTargetBucketPrefix(cover.path, coversTable.bucket);
 		return this.publish(coversTable, {
-			rawPath: `${coversTable.bucket}/${cover.path}`,
-			targetPath: cover.path,
+			rawPath: `${coversTable.bucket}/${key}`,
+			targetPath: key,
 			isBackfill: true,
 		});
 	}

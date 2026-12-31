@@ -93,7 +93,7 @@ describe('ImageReprocessingService', () => {
 			}
 		});
 
-		it('skips rows with an empty path in the outdated-images query for every table', async () => {
+		it('skips rows with empty or literal null paths in the outdated-images query for every table', async () => {
 			await service.reprocessAll();
 
 			const expectedGuards = {
@@ -106,10 +106,12 @@ describe('ImageReprocessingService', () => {
 					sql.includes('NOT LIKE'),
 				);
 				expect(outdatedQuery).toContain(guard);
+				expect(outdatedQuery).toContain("!= 'null'");
+				expect(outdatedQuery).toContain("NOT LIKE '%/null'");
 			}
 		});
 
-		it('only checks for missing variants on the covers table, gated by the smallest configured width', async () => {
+		it('only checks for missing variants on the covers table, strictly wider than the smallest configured width', async () => {
 			await service.reprocessAll();
 
 			const queriesByTable = dataSourceMock.query.mock.calls.reduce(
@@ -126,7 +128,8 @@ describe('ImageReprocessingService', () => {
 			for (const sql of queriesByTable.covers) {
 				if (sql.includes('variants')) {
 					expect(sql).toContain('variants IS NULL');
-					expect(sql).toContain(`>= ${smallestWidth}`);
+					expect(sql).toContain(`> ${smallestWidth}`);
+					expect(sql).not.toContain(`>= ${smallestWidth}`);
 				}
 			}
 
@@ -169,6 +172,29 @@ describe('ImageReprocessingService', () => {
 				if (sql.includes('FROM covers') && sql.includes('NOT LIKE')) {
 					return Promise.resolve([
 						{ id: 'cover-2', path: 'ab/uuid.webp' },
+					]);
+				}
+				return Promise.resolve([]);
+			});
+
+			await service.reprocessAll();
+
+			expect(
+				eventPublisherMock.publishImageProcessingRequest,
+			).toHaveBeenCalledWith({
+				rawPath: 'books/ab/uuid.webp',
+				targetBucket: StorageBucket.BOOKS,
+				targetPath: 'ab/uuid.webp',
+				isBackfill: true,
+				widths: COVER_VARIANT_WIDTHS,
+			});
+		});
+
+		it('does not duplicate the bucket prefix when legacy rows already start with books/', async () => {
+			dataSourceMock.query.mockImplementation((sql: string) => {
+				if (sql.includes('FROM covers') && sql.includes('NOT LIKE')) {
+					return Promise.resolve([
+						{ id: 'cover-legacy', path: 'books/ab/uuid.webp' },
 					]);
 				}
 				return Promise.resolve([]);
@@ -245,6 +271,38 @@ describe('ImageReprocessingService', () => {
 			const result = await service.reprocessCoverById('missing');
 
 			expect(result).toBe(false);
+		});
+
+		it('returns false when the cover path is a literal null placeholder', async () => {
+			dataSourceMock.query.mockResolvedValueOnce([
+				{ id: 'cover-null', path: 'books/null' },
+			]);
+
+			const result = await service.reprocessCoverById('cover-null');
+
+			expect(result).toBe(false);
+			expect(
+				eventPublisherMock.publishImageProcessingRequest,
+			).not.toHaveBeenCalled();
+		});
+
+		it('strips a legacy books/ prefix when reprocessing a cover by id', async () => {
+			dataSourceMock.query.mockResolvedValueOnce([
+				{ id: 'cover-legacy', path: 'books/ab/uuid.webp' },
+			]);
+
+			const result = await service.reprocessCoverById('cover-legacy');
+
+			expect(result).toBe(true);
+			expect(
+				eventPublisherMock.publishImageProcessingRequest,
+			).toHaveBeenCalledWith({
+				rawPath: 'books/ab/uuid.webp',
+				targetBucket: StorageBucket.BOOKS,
+				targetPath: 'ab/uuid.webp',
+				isBackfill: true,
+				widths: COVER_VARIANT_WIDTHS,
+			});
 		});
 	});
 });

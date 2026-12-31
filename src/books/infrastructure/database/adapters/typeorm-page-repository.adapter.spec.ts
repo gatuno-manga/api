@@ -166,6 +166,33 @@ describe('TypeOrmPageRepositoryAdapter', () => {
 				chapterRepository.findOne.mock.invocationCallOrder[0],
 			).toBeLessThan(pageRepository.findOne.mock.invocationCallOrder[0]);
 		});
+
+		it('matches legacy books/-prefixed page paths and normalizes them on backfill completion', async () => {
+			const legacyPage = storedPage(9, 1, 'books/ab/page.webp');
+			pageRepository.find.mockResolvedValue([legacyPage]);
+
+			await adapter.updateBatch([
+				{
+					oldPath: 'ab/page.webp',
+					newPath: 'ab/page.webp',
+					metadata: { width: 800, height: 1200, pHash: 'abc' },
+				},
+			]);
+
+			expect(pageRepository.find).toHaveBeenCalledWith(
+				expect.objectContaining({
+					where: {
+						path: expect.objectContaining({
+							_value: ['ab/page.webp', 'books/ab/page.webp'],
+						}),
+					},
+				}),
+			);
+			expect(pageRepository.update).toHaveBeenCalledWith(9, {
+				path: 'ab/page.webp',
+				metadata: { width: 800, height: 1200, pHash: 'abc' },
+			});
+		});
 	});
 
 	describe('replaceChapterPages', () => {
