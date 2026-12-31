@@ -1,4 +1,5 @@
 import { ContentFormat } from '@books/domain/enums/content-format.enum';
+import { StorageBucket } from '@common/enum/storage-bucket.enum';
 import { of } from 'rxjs';
 import { TextProcessingProcessor } from './text-processing.processor';
 
@@ -23,9 +24,9 @@ describe('TextProcessingProcessor', () => {
 		} as never);
 		const [call] = emit.mock.calls as unknown as [
 			string,
-			{ urls: string[] },
+			{ imageUrls: string[] },
 		][];
-		return call?.[1].urls ?? [];
+		return call?.[1].imageUrls ?? [];
 	};
 
 	beforeEach(() => emit.mockClear());
@@ -40,6 +41,19 @@ describe('TextProcessingProcessor', () => {
 			'https://cdn.test/a.png?x=1&y=2',
 			'https://cdn.test/b.png',
 		]);
+	});
+
+	it('sends the fields the scraper reads and echoes back', async () => {
+		await requestedUrls('<img src="https://cdn.test/a.png">');
+
+		expect(emit).toHaveBeenCalledWith('scraping.images.requested', {
+			jobId: 'job-1',
+			entityId: 'chapter-1',
+			source: 'CHAPTER',
+			format: ContentFormat.HTML,
+			imageUrls: ['https://cdn.test/a.png'],
+			uploadTarget: { bucket: StorageBucket.PROCESSING },
+		});
 	});
 
 	it('does not request images already hosted by us or that are not rendered', async () => {

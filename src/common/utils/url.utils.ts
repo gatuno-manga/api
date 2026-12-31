@@ -22,3 +22,15 @@ export function normalizeUrls(urls: string[]): string[] {
 	if (!Array.isArray(urls)) return urls;
 	return urls.map(normalizeUrl);
 }
+
+/**
+ * Troca uma URL dentro de um texto HTML ou Markdown, sem tocar em outra URL
+ * mais longa que comece com ela (ex.: 'https://a.com/1' em 'https://a.com/10').
+ */
+export function replaceUrl(text: string, from: string, to: string): string {
+	const escaped = from.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+	return text.replace(
+		new RegExp(`${escaped}(?=[\\s"'<>)]|$)`, 'g'),
+		() => to,
+	);
+}

@@ -1,18 +1,22 @@
-import { NotFoundException } from '@nestjs/common';
+import {
+	BadGatewayException,
+	GatewayTimeoutException,
+	NotFoundException,
+} from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { RegisterWebSiteDto } from '@websites/application/dto/register-website.dto';
 import { UpdateWebsiteDto } from '@websites/application/dto/update-website.dto';
 import { I_WEBSITE_CACHE } from '@websites/application/ports/website-cache.interface';
 import { I_WEBSITE_REPOSITORY } from '@websites/application/ports/website-repository.interface';
 import { Website } from '@websites/domain/entities/website';
-import { of } from 'rxjs';
+import { NEVER, of, throwError } from 'rxjs';
 import { WebsiteService } from './website.service';
 
 describe('WebsiteService', () => {
 	let service: WebsiteService;
 	let websiteRepositoryMock: any;
 	let websiteCacheMock: any;
-	let scraperClientMock: any;
+	let scriptTestClientMock: any;
 
 	beforeEach(async () => {
 		websiteRepositoryMock = {
@@ -28,8 +32,9 @@ describe('WebsiteService', () => {
 			delete: jest.fn(),
 		};
 
-		scraperClientMock = {
+		scriptTestClientMock = {
 			send: jest.fn(),
+			subscribeToResponseOf: jest.fn(),
 		};
 
 		const module: TestingModule = await Test.createTestingModule({
@@ -44,8 +49,8 @@ describe('WebsiteService', () => {
 					useValue: websiteCacheMock,
 				},
 				{
-					provide: 'SCRAPER_SERVICE',
-					useValue: scraperClientMock,
+					provide: 'SCRIPT_TEST_CLIENT',
+					useValue: scriptTestClientMock,
 				},
 			],
 		}).compile();
@@ -119,9 +124,11 @@ describe('WebsiteService', () => {
 	});
 
 	describe('testScript', () => {
-		it('should call scraperClient.send and return result', async () => {
+		afterEach(() => jest.useRealTimers());
+
+		it('should call scriptTestClient.send and return result', async () => {
 			const expectedResult = { title: 'Test' };
-			scraperClientMock.send.mockReturnValue(of(expectedResult));
+			scriptTestClientMock.send.mockReturnValue(of(expectedResult));
 
 			const result = await service.testScript(
 				'https://test.com',
@@ -130,7 +137,7 @@ describe('WebsiteService', () => {
 				false,
 			);
 
-			expect(scraperClientMock.send).toHaveBeenCalledWith(
+			expect(scriptTestClientMock.send).toHaveBeenCalledWith(
 				'scraping.test',
 				{
 					targetUrl: 'https://test.com',
@@ -140,6 +147,35 @@ describe('WebsiteService', () => {
 			);
 			expect(result).toEqual({ isValid: true, result: expectedResult });
 		});
+
+		it('subscribes to the reply, without which every test is rejected', () => {
+			expect(
+				scriptTestClientMock.subscribeToResponseOf,
+			).toHaveBeenCalledWith('scraping.test');
+		});
+
+		it('answers 502 with the reason when the scraper reports an error', async () => {
+			scriptTestClientMock.send.mockReturnValue(
+				throwError(() => 'ReferenceError: foo is not defined'),
+			);
+
+			const test = service.testScript('https://test.com', 'script');
+
+			await expect(test).rejects.toThrow(BadGatewayException);
+			await expect(test).rejects.toThrow('foo is not defined');
+		});
+
+		it('answers 504 when the scraper stays silent', async () => {
+			jest.useFakeTimers();
+			scriptTestClientMock.send.mockReturnValue(NEVER);
+
+			const test = expect(
+				service.testScript('https://test.com', 'script'),
+			).rejects.toThrow(GatewayTimeoutException);
+			await jest.advanceTimersByTimeAsync(180_000);
+
+			await test;
+		}, 5_000);
 	});
 
 	describe('API-based chapters', () => {

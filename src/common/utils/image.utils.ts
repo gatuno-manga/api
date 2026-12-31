@@ -41,3 +41,13 @@ export function resolveMimeTypeByExtension(extension: string): string {
 	}
 	return 'image/jpeg';
 }
+
+/**
+ * Caminho final da imagem que o file-processor gera a partir de um arquivo em
+ * "processing/" (ex.: 'processing/0a/uuid.jpg' vira '0a/uuid.webp').
+ */
+export function toProcessedImagePath(rawPath: string): string {
+	return rawPath
+		.replace(/^processing\//, '')
+		.replace(/\.[a-zA-Z0-9]+$/, '.webp');
+}
