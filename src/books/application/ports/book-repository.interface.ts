@@ -45,7 +45,7 @@ export interface IBookRepository {
 		options: BookPageOptionsDto,
 		accessContext: AccessContext,
 		filterStrategies: FilterStrategy[],
-	): Promise<Book | null>;
+	): Promise<Pick<Book, 'id'> | null>;
 	findAllInProcess(): Promise<Book[]>;
 	/**
 	 * The books of `ids`, in the order of `ids`. With an access context, only
