@@ -26,6 +26,7 @@ import { ClientKafka } from '@nestjs/microservices';
 import { WebsiteService } from '@websites/application/services/website.service';
 import { normalizeUrl } from 'src/common/utils/url.utils';
 import { v7 as uuidv7 } from 'uuid';
+import { ScanGroupService, ScrapedScanGroup } from './scan-group.service';
 
 export interface ScrapedChapter {
 	title?: string;
@@ -33,6 +34,7 @@ export interface ScrapedChapter {
 	index?: number;
 	isFinal?: boolean;
 	languageCode?: string;
+	scanGroups?: ScrapedScanGroup[];
 }
 
 export interface ScrapedCover {
@@ -62,6 +64,7 @@ export class BookContentUpdateService implements OnModuleInit {
 		private readonly eventEmitter: EventEmitter2,
 		private readonly coverImageService: CoverImageService,
 		private readonly redisService: RedisService,
+		private readonly scanGroupService: ScanGroupService,
 	) {}
 
 	onModuleInit() {
@@ -190,7 +193,8 @@ export class BookContentUpdateService implements OnModuleInit {
 
 		const existingIndexesByLang = await this.getExistingChapterIndexes(
 			book.id,
-			alreadyCreatedChapters,
+			// The query below only returns the chapters in the default language.
+			[...book.chapters, ...alreadyCreatedChapters],
 		);
 
 		const chaptersToCreate: Chapter[] = [];
@@ -276,7 +280,7 @@ export class BookContentUpdateService implements OnModuleInit {
 		for (const ch of additionalChapters) {
 			const lang = ch.languageCode || DEFAULT_LANGUAGE_CODE;
 			if (!map.has(lang)) map.set(lang, new Set());
-			map.get(lang)?.add(ch.index);
+			map.get(lang)?.add(Number(ch.index));
 		}
 
 		return map;
@@ -416,6 +420,8 @@ export class BookContentUpdateService implements OnModuleInit {
 		await this.syncCovers(book, scrapedCovers, book.originalUrl?.[0] || '');
 
 		await this.scheduleNextScrape(book);
+
+		await this.scanGroupService.creditChapters(bookId, scrapedChapters);
 	}
 
 	private async scheduleNextScrape(book: Book): Promise<void> {

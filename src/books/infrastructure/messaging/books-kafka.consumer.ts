@@ -22,6 +22,10 @@ import {
 	ScrapedChapter,
 } from '@books/application/services/book-content-update.service';
 import { BookCreationService } from '@books/application/services/book-creation.service';
+import {
+	ScanGroupService,
+	ScrapedScanGroup,
+} from '@books/application/services/scan-group.service';
 import { DEFAULT_LANGUAGE_CODE } from '@books/domain/constants/chapter.constants';
 import { Book } from '@books/domain/entities/book';
 import { Cover } from '@books/domain/entities/cover';
@@ -54,6 +58,7 @@ interface ScrapingBookCompletedPayload {
 				url: string;
 				index?: number;
 				isFinal?: boolean;
+				scanGroups?: ScrapedScanGroup[];
 		  }>
 		| Record<
 				string,
@@ -63,6 +68,7 @@ interface ScrapingBookCompletedPayload {
 					index?: number;
 					isFinal?: boolean;
 					languageCode?: string;
+					scanGroups?: ScrapedScanGroup[];
 				}>
 		  >;
 	covers: Array<{
@@ -134,6 +140,7 @@ export class BooksKafkaConsumer {
 	constructor(
 		private readonly bookContentUpdateService: BookContentUpdateService,
 		private readonly bookCreationService: BookCreationService,
+		private readonly scanGroupService: ScanGroupService,
 		private readonly chapterScrapingShared: ChapterScrapingSharedService,
 		private readonly mediaUrlService: MediaUrlService,
 		private readonly redisService: RedisService,
@@ -177,6 +184,7 @@ export class BooksKafkaConsumer {
 					index: c.index,
 					isFinal: c.isFinal || false,
 					languageCode: DEFAULT_LANGUAGE_CODE,
+					scanGroups: c.scanGroups,
 				});
 			}
 		} else if (typeof chaptersData === 'object' && chaptersData !== null) {
@@ -189,6 +197,7 @@ export class BooksKafkaConsumer {
 							index: c.index,
 							isFinal: c.isFinal || false,
 							languageCode: c.languageCode || lang,
+							scanGroups: c.scanGroups,
 						});
 					}
 				}
@@ -223,13 +232,15 @@ export class BooksKafkaConsumer {
 
 				const targetUrl = data.targetUrl || data.target_url || '';
 
+				const chapters = this.parseChaptersFromPayload(data.chapters);
+
 				const dto: CreateBookDto = {
 					title: data.title || 'Unknown',
 					description: data.description,
 					originalUrl: targetUrl ? [targetUrl] : [],
 					authors,
 					tags: data.tags || [],
-					chapters: this.parseChaptersFromPayload(data.chapters),
+					chapters,
 					cover: {
 						urlOrigin: targetUrl,
 						urlImgs: (data.covers || []).map((c) => ({
@@ -245,6 +256,8 @@ export class BooksKafkaConsumer {
 				this.logger.log(
 					`Sucesso ao criar livro ${book.title} (ID: ${book.id}) a partir do scraping (Job: ${jobId || 'N/A'}).`,
 				);
+
+				await this.scanGroupService.creditChapters(book.id, chapters);
 			} catch (error) {
 				this.logger.error(
 					`Erro ao processar criação de livro (Job: ${jobId || 'N/A'}): ${error instanceof Error ? error.message : String(error)}`,

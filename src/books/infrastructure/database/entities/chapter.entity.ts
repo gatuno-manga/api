@@ -8,6 +8,8 @@ import {
 	DeleteDateColumn,
 	Entity,
 	JoinColumn,
+	JoinTable,
+	ManyToMany,
 	ManyToOne,
 	OneToMany,
 	PrimaryGeneratedColumn,
@@ -18,6 +20,9 @@ import {
 import { Book } from './book.entity';
 import { ChapterComment } from './chapter-comment.entity';
 import { Page } from './page.entity';
+import { ScanGroup } from './scan-group.entity';
+
+export const SCAN_GROUPS_JOIN_TABLE = 'chapters_scan_groups';
 
 @Entity('chapters')
 @Unique(['index', 'languageCode', 'book'])
@@ -146,6 +151,14 @@ export class Chapter {
 		(comment) => comment.chapter,
 	)
 	comments: Relation<ChapterComment[]>;
+
+	@ManyToMany(() => ScanGroup)
+	@JoinTable({
+		name: SCAN_GROUPS_JOIN_TABLE,
+		joinColumn: { name: 'chapterId' },
+		inverseJoinColumn: { name: 'scanGroupId' },
+	})
+	scanGroups: Relation<ScanGroup[]>;
 
 	@Column({
 		type: 'boolean',
