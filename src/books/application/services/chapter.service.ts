@@ -3,11 +3,17 @@ import { ScrapingStatus } from '@books/domain/enums/scrapingStatus.enum';
 import { ChapterRead } from '@books/infrastructure/database/entities/chapter-read.entity';
 import { Chapter } from '@books/infrastructure/database/entities/chapter.entity';
 import { ChapterUpdatedEvent } from '@books/infrastructure/events/chapter-updated.event';
-import { Injectable, Logger, NotFoundException } from '@nestjs/common';
+import {
+	ForbiddenException,
+	Injectable,
+	Logger,
+	NotFoundException,
+} from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { InjectRepository } from '@nestjs/typeorm';
 import { StorageBucket } from 'src/common/enum/storage-bucket.enum';
 import { MediaUrlService } from 'src/common/services/media-url.service';
+import { UserAccessPolicyService } from 'src/users/application/use-cases/user-access-policy.service';
 import { Brackets, DeleteResult, In, Repository } from 'typeorm';
 
 /** Outcome for one id of a batch read/unread call. */
@@ -32,6 +38,7 @@ export class ChapterService {
 		private readonly chapterReadRepository: Repository<ChapterRead>,
 		private readonly mediaUrlService: MediaUrlService,
 		private readonly eventEmitter: EventEmitter2,
+		private readonly userAccessPolicyService: UserAccessPolicyService,
 	) {}
 
 	private getErrorMessage(error: unknown): string {
@@ -42,7 +49,11 @@ export class ChapterService {
 	 * Returns a chapter with its navigation and content. Pure read: it does not
 	 * mark the chapter read; clients call markChapterAsRead explicitly.
 	 */
-	async getChapter(idChapter: string) {
+	async getChapter(
+		idChapter: string,
+		maxWeightSensitiveContent = 0,
+		userId?: string,
+	) {
 		const chapter = await this.chapterRepository
 			.createQueryBuilder('chapter')
 			.leftJoinAndSelect('chapter.book', 'book')
@@ -55,6 +66,17 @@ export class ChapterService {
 			this.logger.warn(`Chapter with id ${idChapter} not found`);
 			throw new NotFoundException(
 				`Chapter with id ${idChapter} not found`,
+			);
+		}
+
+		const readableIds = await this.findReadableChapterIds(
+			[idChapter],
+			maxWeightSensitiveContent,
+			userId,
+		);
+		if (readableIds.length === 0) {
+			throw new ForbiddenException(
+				`Chapter with id ${idChapter} is blocked by access policy`,
 			);
 		}
 
@@ -344,18 +366,80 @@ export class ChapterService {
 	/**
 	 * Busca dados de múltiplos capítulos de uma vez para facilitar o download offline.
 	 * Inclui páginas, URLs completas e referências de navegação (anterior/próximo).
+	 * Omite os capítulos de livros que o usuário não pode acessar.
 	 */
-	async getChaptersBatch(ids: string[]) {
+	async getChaptersBatch(
+		ids: string[],
+		maxWeightSensitiveContent = 0,
+		userId?: string,
+	) {
 		if (!ids || ids.length === 0) return [];
 
+		const readableIds = await this.findReadableChapterIds(
+			ids,
+			maxWeightSensitiveContent,
+			userId,
+		);
+		if (readableIds.length === 0) return [];
+
 		const chapters = await this.chapterRepository.find({
-			where: { id: In(ids) },
+			where: { id: In(readableIds) },
 			relations: ['pages', 'book'],
 		});
 
 		if (chapters.length === 0) return [];
 
 		return this.mapChaptersForSync(chapters);
+	}
+
+	/** The chapters of `ids` whose book the reader may access. */
+	private async findReadableChapterIds(
+		ids: string[],
+		maxWeightSensitiveContent: number,
+		userId?: string,
+	): Promise<string[]> {
+		const chapters = await this.chapterRepository.find({
+			select: {
+				id: true,
+				book: {
+					id: true,
+					tags: { id: true },
+					sensitiveContent: { id: true, weight: true },
+				},
+			},
+			where: { id: In(ids) },
+			relations: { book: { tags: true, sensitiveContent: true } },
+		});
+
+		const booksById = new Map(
+			chapters
+				.filter(({ book }) => book)
+				.map(({ book }) => [book.id, book]),
+		);
+		const readableBookIds = new Set<string>();
+		await Promise.all(
+			[...booksById.values()].map(async (book) => {
+				const { blocked } =
+					await this.userAccessPolicyService.evaluateAccessForBook({
+						userId,
+						bookId: book.id,
+						bookTagIds: book.tags.map(({ id }) => id),
+						bookSensitiveContentIds: book.sensitiveContent.map(
+							({ id }) => id,
+						),
+						bookSensitiveContentWeights: book.sensitiveContent.map(
+							({ weight }) => weight,
+						),
+						baseMaxWeightSensitiveContent:
+							maxWeightSensitiveContent,
+					});
+				if (!blocked) readableBookIds.add(book.id);
+			}),
+		);
+
+		return chapters
+			.filter(({ book }) => book && readableBookIds.has(book.id))
+			.map(({ id }) => id);
 	}
 
 	/**

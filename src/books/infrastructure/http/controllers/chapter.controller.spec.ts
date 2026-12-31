@@ -26,7 +26,9 @@ describe('ChapterController', () => {
 		canActivate: (context: ExecutionContext) => {
 			const incoming = context.switchToHttp().getRequest();
 			const userId = incoming.headers['x-user'];
-			if (userId) incoming.user = { userId };
+			if (userId) {
+				incoming.user = { userId, maxWeightSensitiveContent: 18 };
+			}
 			return true;
 		},
 	};
@@ -106,5 +108,26 @@ describe('ChapterController', () => {
 				'user-1',
 			);
 		});
+	});
+
+	it('should read chapters as the signed-in user, whose limit decides what they may open', async () => {
+		userPermissionsService.getPermissions.mockResolvedValue([
+			PermissionsEnum.CHAPTERS_VIEW,
+		]);
+
+		for (const readChapter of Object.values(readings)) {
+			await readChapter().set('x-user', 'user-1');
+		}
+
+		expect(chapterService.getChapter).toHaveBeenCalledWith(
+			'chapter-1',
+			18,
+			'user-1',
+		);
+		expect(chapterService.getChaptersBatch).toHaveBeenCalledWith(
+			['chapter-1'],
+			18,
+			'user-1',
+		);
 	});
 });
