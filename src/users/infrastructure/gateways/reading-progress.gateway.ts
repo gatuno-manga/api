@@ -13,7 +13,10 @@ import {
 } from '@nestjs/websockets';
 import { ReadingProgressService } from '@users/application/use-cases/reading-progress.service';
 import { ReadingEvents } from '@users/domain/constants/events.constant';
-import { ReadingProgressConflictError } from '@users/domain/errors/reading-progress.errors';
+import {
+	ReadingProgressChapterNotFoundError,
+	ReadingProgressConflictError,
+} from '@users/domain/errors/reading-progress.errors';
 import {
 	ReadingProgressResponseDto,
 	SaveReadingProgressDto,
@@ -179,6 +182,10 @@ export class ReadingProgressGateway
 					message: error.message,
 					progress: error.serverRow,
 				});
+				return;
+			}
+			if (error instanceof ReadingProgressChapterNotFoundError) {
+				client.emit('error', { message: error.message });
 				return;
 			}
 			const errorMessage =
