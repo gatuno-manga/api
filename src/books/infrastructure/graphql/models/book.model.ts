@@ -74,6 +74,9 @@ export class CoverModel {
 	url: string;
 
 	@Field()
+	thumbnailUrl: string;
+
+	@Field()
 	isMain: boolean;
 
 	@Field(() => ImageMetadataModel, { nullable: true })

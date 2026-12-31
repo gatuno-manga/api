@@ -34,6 +34,7 @@ import { HealthModule } from './infrastructure/health/health.module';
 import { LoggingModule } from './infrastructure/logging/logging.module';
 import { MeilisearchModule } from './infrastructure/meilisearch/meilisearch.module';
 import { MqttModule } from './infrastructure/mqtt/mqtt.module';
+import { redisRetryDelay } from './infrastructure/redis/redis-retry';
 import { InteractionsModule } from './interactions/interactions.module';
 import { MetricsModule } from './metrics/metrics.module';
 import { SyncModule } from './sync/sync.module';
@@ -117,10 +118,7 @@ import { WebsitesModule } from './websites/websites.module';
 					commandTimeout: 30000,
 					keepAlive: 30000,
 					maxRetriesPerRequest: null,
-					retryStrategy: (times: number) => {
-						if (times > 10) return null;
-						return Math.min(times * 50, 2000);
-					},
+					retryStrategy: redisRetryDelay,
 					enableReadyCheck: true,
 					enableOfflineQueue: true,
 				},

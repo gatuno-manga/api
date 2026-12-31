@@ -207,6 +207,11 @@ type Cover {
 	id: ID!
 	isMain: Boolean!
 	metadata: ImageMetadata
+
+	"""
+	Smallest rendition of the cover, or the original while it has none.
+	"""
+	thumbnailUrl: String!
 	url: String!
 }
 

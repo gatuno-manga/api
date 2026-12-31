@@ -49,6 +49,18 @@ describe('Media Resolvers', () => {
 		);
 	});
 
+	it('CoverResolver should resolve thumbnail URLs', () => {
+		const mockCover = { thumbnailUrl: 'ab/cover_w300.webp' } as CoverModel;
+
+		const result = coverResolver.resolveThumbnailUrl(mockCover);
+
+		expect(result).toBe('http://s3.com/ab/cover_w300.webp');
+		expect(mediaUrlService.resolveUrl).toHaveBeenCalledWith(
+			'ab/cover_w300.webp',
+			StorageBucket.BOOKS,
+		);
+	});
+
 	it('PageResolver should resolve page paths', () => {
 		const mockPage = { path: 'path/to/page.jpg' } as PageModel;
 		const result = pageResolver.resolvePath(mockPage);
@@ -139,6 +151,34 @@ describe('BookResolver', () => {
 
 		expect(result[0].url).toBe('path/to/cover1.jpg');
 	});
+
+	it.each([
+		[
+			'the smallest variant',
+			[
+				{ width: 600, path: 'ab/cover_w600.webp' },
+				{ width: 300, path: 'ab/cover_w300.webp' },
+			],
+			'ab/cover_w300.webp',
+		],
+		['the original when it has no variants', null, 'ab/cover.webp'],
+	])(
+		'should offer %s as the cover thumbnail',
+		async (_case, variants, thumbnailUrl) => {
+			(
+				dataLoaderService.coversLoader.load as jest.Mock
+			).mockResolvedValue([
+				{ id: 'cover-1', url: 'ab/cover.webp', variants },
+			]);
+
+			const [cover] = await resolver.getBookCovers({
+				id: '1',
+			} as BookModel);
+
+			expect(cover.thumbnailUrl).toBe(thumbnailUrl);
+			expect(cover.url).toBe('ab/cover.webp');
+		},
+	);
 
 	it('should resolve the main cover URL in getBookCover', async () => {
 		const result = await resolver.getBookCover({
