@@ -1,6 +1,7 @@
-import { NormalizeUrl } from '@common/decorators/normalize-url.decorator';
+import { IsStringRecord } from '@common/decorators/is-string-record.decorator';
+import { toWebsiteHost } from '@common/utils/url.utils';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { Type } from 'class-transformer';
+import { Transform, Type } from 'class-transformer';
 import {
 	IsArray,
 	IsBoolean,
@@ -74,11 +75,13 @@ export class CookieConfigDto {
 
 export class RegisterWebSiteDto {
 	@ApiProperty({
-		description: 'Website URL to scrape',
-		example: 'https://example.com/manga',
-		format: 'url',
+		description:
+			'Website host. A full URL is accepted, and only its host is kept, because books and chapters find their website by host',
+		example: 'example.com',
 	})
-	@NormalizeUrl()
+	@Transform(({ value }) =>
+		typeof value === 'string' ? toWebsiteHost(value) : value,
+	)
 	@IsUrl()
 	url: string;
 
@@ -125,7 +128,7 @@ export class RegisterWebSiteDto {
 	@ApiPropertyOptional({
 		description: `JavaScript code to extract all book info at once. Should return an object with:
 - covers: array of {url, title?} (capas do livro)
-- chapters: array of {title, url, index, isFinal?}
+- chapters: array of {title, url, index, isFinal?, scanGroups?: array of {name, url?}} OR an object mapping language codes to such arrays
 
 Example output:
 {
@@ -171,7 +174,7 @@ Example output:
 - authors: array of strings
 - tags: array of strings
 - covers: array of {url, title?}
-- chapters: array of {title, url, index, isFinal?} OR an object mapping language codes to such arrays (e.g., { "pt-BR": [...] })`,
+- chapters: array of {title, url, index, isFinal?, scanGroups?: array of {name, url?}} OR an object mapping language codes to such arrays (e.g., { "pt-BR": [...] })`,
 		example: `(() => ({
   title: document.querySelector('h1').innerText,
   description: document.querySelector('.desc').innerText,
@@ -187,6 +190,20 @@ Example output:
 	@IsString()
 	@IsOptional()
 	newBookExtractScript?: string;
+
+	@ApiPropertyOptional({
+		description:
+			'JavaScript function that gets the chapter images from the website API, without opening the page. It receives { targetUrl } (the chapter URL) and returns, or resolves to, an ordered array of absolute image URLs. When set, selector is ignored for chapters.',
+		example: `async ({ targetUrl }) => {
+  const id = new URL(targetUrl).pathname.split('/').pop();
+  const response = await fetch('https://api.example.com/chapters/' + id);
+  const { pages } = await response.json();
+  return pages.map((page) => 'https://cdn.example.com/' + page);
+}`,
+	})
+	@IsString()
+	@IsOptional()
+	chapterExtractScript?: string;
 
 	@ApiPropertyOptional({
 		description:
@@ -333,4 +350,15 @@ Example output:
 	@IsOptional()
 	@IsString()
 	proxyUrl?: string;
+
+	@ApiPropertyOptional({
+		description:
+			'HTTP headers the scraper sends while scraping this website. Keys and values as strings; a "User-Agent" entry replaces the default one. They go with every request, including image downloads from other hosts, so do not store credentials those hosts must not see.',
+		type: 'object',
+		additionalProperties: { type: 'string' },
+		example: { Referer: 'https://example.com/' },
+	})
+	@IsOptional()
+	@IsStringRecord()
+	headers?: Record<string, string>;
 }

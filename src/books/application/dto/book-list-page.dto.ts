@@ -115,6 +115,16 @@ class BookListCoverDto {
 	deletedAt: Date | null;
 }
 
+class BookListCoverVariantDto {
+	@ApiProperty({ example: 150 })
+	width: number;
+
+	@ApiProperty({
+		example: 'https://cdn.example.com/books/ab/cover_w150.webp',
+	})
+	url: string;
+}
+
 class BookListAlternativeTitleDto {
 	@ApiProperty({ example: '550e8400-e29b-41d4-a716-446655440000' })
 	id: string;
@@ -146,6 +156,37 @@ class BookListDescriptionDto {
 	bookId: string;
 }
 
+class BookLastChapterDto {
+	@ApiProperty({ example: '550e8400-e29b-41d4-a716-446655440000' })
+	id: string;
+
+	@ApiProperty({ type: String, nullable: true, example: 'Chapter 12' })
+	title: string | null;
+
+	@ApiProperty({ example: 12 })
+	index: number;
+
+	@ApiProperty({ example: 'pt-BR' })
+	languageCode: string;
+}
+
+class BookReadingProgressDto {
+	@ApiProperty({
+		example: 12,
+		description:
+			'Chapters the reader marked read; the same chapter in several languages counts once. Can exceed totalChapters when the languages do not have the same chapters',
+	})
+	chaptersRead: number;
+
+	@ApiProperty({
+		type: BookLastChapterDto,
+		nullable: true,
+		description:
+			'Chapter whose reading progress was saved last; null when there is none',
+	})
+	lastChapter: BookLastChapterDto | null;
+}
+
 export class BookListItemDto {
 	@ApiProperty({ example: '550e8400-e29b-41d4-a716-446655440000' })
 	id: string;
@@ -164,12 +205,20 @@ export class BookListItemDto {
 
 	@ApiProperty({
 		example: 'https://cdn.example.com/books/ab/cover_w300.webp',
-		description: 'Smallest available rendition of the selected cover',
+		description:
+			'Selected cover at 300 px wide, or the closest larger rendition when there is none',
 	})
 	cover: string;
 
 	@ApiProperty({ type: Object, nullable: true })
 	coverMetadata: Record<string, unknown> | null;
+
+	@ApiProperty({
+		type: [BookListCoverVariantDto],
+		description:
+			'Renditions of the selected cover, for clients to pick by display size; empty until they are generated',
+	})
+	coverVariants: BookListCoverVariantDto[];
 
 	@ApiProperty({
 		type: [BookListCoverDto],
@@ -256,6 +305,13 @@ export class BookListItemDto {
 
 	@ApiProperty({ example: 200 })
 	totalChapters: number;
+
+	@ApiPropertyOptional({
+		type: BookReadingProgressDto,
+		description:
+			'Progress of the signed-in reader in this book. Absent for visitors',
+	})
+	readingProgress?: BookReadingProgressDto;
 
 	@ApiProperty({ enum: ExportFormat, isArray: true, nullable: true })
 	availableFormats: ExportFormat[] | null;

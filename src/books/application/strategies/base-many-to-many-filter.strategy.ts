@@ -39,7 +39,11 @@ export abstract class BaseManyToManyFilterStrategy implements FilterStrategy {
 		exclude = false,
 	): void {
 		const alias = `${this.table}_filter`;
-		const parameterName = `ids_${this.table}_${Math.random().toString(36).substring(7)}`;
+		const parameterSuffix = `${this.table}_${Math.random().toString(36).substring(7)}`;
+		const parameterName = `ids_${parameterSuffix}`;
+		// Tags, autores e exclusões dividem a mesma consulta: com um nome fixo, a
+		// contagem de um filtro substituiria a do outro.
+		const countParameterName = `count_${parameterSuffix}`;
 
 		if (logic === 'or') {
 			if (exclude) {
@@ -76,9 +80,9 @@ export abstract class BaseManyToManyFilterStrategy implements FilterStrategy {
 					)
 					.groupBy(`${alias}.booksId`)
 					.having(
-						`COUNT(DISTINCT ${alias}.${this.columnName}) = :count`,
+						`COUNT(DISTINCT ${alias}.${this.columnName}) = :${countParameterName}`,
 						{
-							count: ids.length,
+							[countParameterName]: ids.length,
 						},
 					);
 

@@ -15,6 +15,7 @@ export class Cover {
 	selected: boolean;
 	scrapingStatus: ScrapingStatus | null;
 	retries: number;
+	failureReportedAt?: Date | null;
 	book: Book;
 	createdAt: Date;
 	updatedAt: Date;

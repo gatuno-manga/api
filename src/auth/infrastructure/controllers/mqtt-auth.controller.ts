@@ -13,6 +13,8 @@ import { JwtService } from '@nestjs/jwt';
 import { ApiTags } from '@nestjs/swagger';
 import { SkipThrottle } from '@nestjs/throttler';
 
+const JWT_USERNAME = 'jwt';
+
 @ApiTags('MQTT Auth')
 @SkipThrottle({ default: true, short: true, medium: true, long: true })
 @Controller('auth/mqtt')
@@ -39,10 +41,7 @@ export class MqttAuthController {
 		// 1. Backend Service Authentication (Microservices)
 		// Se for um serviço interno usando o secret do sistema
 		const internalSecret = this.appConfigService.jwt.accessSecret; // Or a specific MQTT secret
-		if (
-			body.password === internalSecret ||
-			body.username === 'internal-system'
-		) {
+		if (body.password === internalSecret) {
 			return { result: 'allow', is_superuser: true };
 		}
 
@@ -62,18 +61,24 @@ export class MqttAuthController {
 				},
 			);
 
-			// Obriga que o username enviado pelo client seja o próprio userId (sub do JWT)
-			// Assim podemos usar o username no webhook de ACL para identificar o usuário,
-			// pois o broker não envia o password no payload de ACL.
-			if (body.username !== payload.sub) {
+			// O username é 'jwt' ou o próprio userId (sub do JWT).
+			if (
+				body.username !== JWT_USERNAME &&
+				body.username !== payload.sub
+			) {
 				this.logger.warn(
 					`MQTT Auth failed: username (${body.username}) does not match JWT sub (${payload.sub})`,
 				);
 				return { result: 'deny' };
 			}
 
-			// Podemos retornar allow e amarrar o username real do sistema
-			return { result: 'allow', is_superuser: false };
+			// O EMQX guarda o userId na conexão e o envia em cada consulta de ACL,
+			// pois o broker não envia o password no payload de ACL.
+			return {
+				result: 'allow',
+				is_superuser: false,
+				client_attrs: { userId: payload.sub },
+			};
 		} catch (error) {
 			this.logger.warn(`MQTT Auth failed: ${error.message}`);
 			return { result: 'deny' }; // NanoMQ precisa de HTTP 200 com result deny ou HTTP 401
@@ -87,6 +92,7 @@ export class MqttAuthController {
 			clientid: string;
 			username?: string;
 			password?: string;
+			userId?: string;
 			access?: string;
 			action?: string;
 			topic: string;
@@ -100,13 +106,11 @@ export class MqttAuthController {
 			return { result: 'allow' };
 		}
 
-		// 2. Extrair o userId a partir do username
-		// Como o broker NanoMQ/EMQX NÃO envia o password no payload de ACL por padrão,
-		// nós validamos no 'connect' que o username é igual ao ID do usuário no JWT.
-		if (!body.username) {
+		// 2. Identificar o usuário autenticado no 'connect'
+		const userId = this.resolveUserId(body.userId, body.username);
+		if (!userId) {
 			return { result: 'deny' };
 		}
-		const userId = body.username;
 
 		const action = actionStr; // "1" = subscribe, "2" = publish, "3" = pubsub (NanoMQ) or "subscribe"/"publish" (EMQX)
 
@@ -137,5 +141,19 @@ export class MqttAuthController {
 
 		// Se não caiu em nenhuma regra permitida, nega por padrão (Deny by Default)
 		return { result: 'deny' };
+	}
+
+	// Sem o userId guardado pelo broker, só um username que já é o userId identifica alguém.
+	private resolveUserId(
+		userId?: string,
+		username?: string,
+	): string | undefined {
+		if (userId) {
+			return userId;
+		}
+		if (username === JWT_USERNAME) {
+			return undefined;
+		}
+		return username;
 	}
 }

@@ -8,6 +8,7 @@ import {
 	CollectionModel,
 	PaginatedCollectionResponseModel,
 } from '@/collections/infrastructure/graphql/models/collection.model';
+import { LIST_COVER_WIDTH } from '@books/domain/constants/cover.constants';
 import { UseGuards } from '@nestjs/common';
 import {
 	Args,
@@ -17,6 +18,7 @@ import {
 	ResolveField,
 	Resolver,
 } from '@nestjs/graphql';
+import { findSmallestVariantFrom } from 'src/common/domain/value-objects/image-variant.vo';
 import { PageDto } from 'src/common/pagination/page.dto';
 
 @Resolver(() => CollectionModel)
@@ -70,6 +72,9 @@ export class CollectionResolver {
 			r.covers.map((cover) => ({
 				id: cover.id,
 				url: cover.url,
+				thumbnailUrl:
+					findSmallestVariantFrom(cover.variants, LIST_COVER_WIDTH)
+						?.path ?? cover.url,
 				isMain: cover.selected,
 				metadata: cover.metadata,
 			})),

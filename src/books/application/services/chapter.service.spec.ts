@@ -1,4 +1,5 @@
 import { ContentType } from '@books/domain/enums/content-type.enum';
+import { ScrapingStatus } from '@books/domain/enums/scrapingStatus.enum';
 import { ChapterRead } from '@books/infrastructure/database/entities/chapter-read.entity';
 import { Chapter } from '@books/infrastructure/database/entities/chapter.entity';
 import { EventEmitter2 } from '@nestjs/event-emitter';
@@ -12,6 +13,8 @@ describe('ChapterService', () => {
 	let chapterRepository: {
 		createQueryBuilder: jest.Mock;
 		findOne: jest.Mock;
+		find: jest.Mock;
+		save: jest.Mock;
 	};
 	let chapterReadRepository: Record<string, jest.Mock>;
 
@@ -46,6 +49,8 @@ describe('ChapterService', () => {
 				.mockReturnValueOnce(queryBuilder(chapter))
 				.mockImplementation(() => queryBuilder(null)),
 			findOne: jest.fn(),
+			find: jest.fn(),
+			save: jest.fn(),
 		};
 		chapterReadRepository = {
 			findOne: jest.fn(),
@@ -91,6 +96,47 @@ describe('ChapterService', () => {
 			expect(chapterReadRepository.findOne).not.toHaveBeenCalled();
 			expect(chapterReadRepository.create).not.toHaveBeenCalled();
 			expect(chapterReadRepository.save).not.toHaveBeenCalled();
+		});
+	});
+
+	describe('reset', () => {
+		const exhausted = (id: string) => ({
+			id,
+			retries: 5,
+			failureReportedAt: new Date(),
+			scrapingStatus: ScrapingStatus.ERROR,
+			book: { id: 'book-1' },
+		});
+		const withAllAttempts = (id: string) =>
+			expect.objectContaining({
+				id,
+				retries: 0,
+				failureReportedAt: null,
+				scrapingStatus: ScrapingStatus.PROCESS,
+			});
+
+		it('gives a chapter its attempts back', async () => {
+			chapterRepository.findOne.mockResolvedValue(exhausted('chapter-1'));
+
+			await service.resetChapter('chapter-1');
+
+			expect(chapterRepository.save).toHaveBeenCalledWith(
+				withAllAttempts('chapter-1'),
+			);
+		});
+
+		it('gives every chapter of a list its attempts back', async () => {
+			chapterRepository.find.mockResolvedValue([
+				exhausted('chapter-1'),
+				exhausted('chapter-2'),
+			]);
+
+			await service.resetAllChapters(['chapter-1', 'chapter-2']);
+
+			expect(chapterRepository.save).toHaveBeenCalledWith([
+				withAllAttempts('chapter-1'),
+				withAllAttempts('chapter-2'),
+			]);
 		});
 	});
 });

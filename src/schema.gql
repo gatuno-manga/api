@@ -54,6 +54,11 @@ type Book {
 	localizedDescriptions: [LocalizedDescription]!
 	originalLanguageCode: String
 	publication: Int
+
+	"""
+	Progress of the signed-in caller in this book; null for anonymous callers.
+	"""
+	readingProgress: BookReadingProgress
 	scrapingStatus: ScrapingStatus!
 	tags: [Tag!]!
 	title: String!
@@ -85,11 +90,30 @@ input BookFilterInput {
 	type: [BookType]
 }
 
+type BookLastChapter {
+	id: ID!
+	index: Float!
+	languageCode: String!
+	title: String
+}
+
 enum BookOrderField {
 	CREATED_AT
 	PUBLICATION
 	TITLE
 	UPDATED_AT
+}
+
+type BookReadingProgress {
+	"""
+	Chapters the reader marked read; the same chapter in several languages counts once. Can exceed totalChapters when the languages do not have the same chapters.
+	"""
+	chaptersRead: Int!
+
+	"""
+	Chapter whose reading progress was saved last; null when there is none.
+	"""
+	lastChapter: BookLastChapter
 }
 
 enum BookType {
@@ -183,6 +207,11 @@ type Cover {
 	id: ID!
 	isMain: Boolean!
 	metadata: ImageMetadata
+
+	"""
+	Smallest rendition of the cover, or the original while it has none.
+	"""
+	thumbnailUrl: String!
 	url: String!
 }
 

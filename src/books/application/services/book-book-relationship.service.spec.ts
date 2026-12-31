@@ -74,6 +74,77 @@ describe('BookBookRelationshipService', () => {
 		);
 	});
 
+	it.each([
+		[
+			'a variante de lista, e não uma menor,',
+			[
+				{
+					width: 600,
+					path: 'ab/capa_w600.webp',
+					metadata: { width: 600, height: 888 },
+				},
+				{
+					width: 300,
+					path: 'ab/capa_w300.webp',
+					metadata: { width: 300, height: 444 },
+				},
+				{ width: 75, path: 'ab/capa_w75.webp' },
+			],
+			'https://media.gatuno.local/ab/capa_w300.webp',
+			{ width: 300, height: 444 },
+		],
+		[
+			'a original quando não há variantes',
+			null,
+			'https://media.gatuno.local/ab/capa.webp',
+			{ width: 1920, height: 2841 },
+		],
+	])(
+		'deve usar %s como capa do livro relacionado',
+		async (_caso, variants, cover, coverMetadata) => {
+			mockBookRepository.exists.mockResolvedValue(true);
+			mockBookRelationshipRepository.findRelationshipsByBookId.mockResolvedValue(
+				[
+					{
+						id: 'rel-1',
+						sourceBookId: 'book-source',
+						targetBookId: 'book-target',
+						createdAt: new Date('2026-01-01T00:00:00.000Z'),
+						targetBook: {
+							id: 'book-target',
+							tags: [],
+							sensitiveContent: [],
+							covers: [
+								{
+									url: 'ab/capa.webp',
+									selected: true,
+									metadata: { width: 1920, height: 2841 },
+									variants,
+								},
+							],
+						},
+					} as any,
+				],
+			);
+			mockUserAccessPolicyService.evaluateAccessForBook.mockResolvedValue(
+				{
+					blocked: false,
+					effectiveMaxWeightSensitiveContent: 0,
+				},
+			);
+
+			const result = (await service.listRelationships(
+				'book-source',
+				{},
+			)) as { items: RelatedBookItem[] };
+
+			expect(result.items[0].relatedBook).toMatchObject({
+				cover,
+				coverMetadata,
+			});
+		},
+	);
+
 	it('deve filtrar relacionamento quando política bloqueia conteúdo sensível', async () => {
 		const sourceBookId = 'book-source';
 		const targetBookId = 'book-spin-off';

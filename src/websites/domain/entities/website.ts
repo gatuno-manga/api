@@ -8,6 +8,7 @@ export class Website {
 	chapterListSelector: string | null;
 	bookInfoExtractScript: string | null;
 	newBookExtractScript: string | null;
+	chapterExtractScript: string | null;
 	concurrencyLimit: number | null;
 	blacklistTerms: string[] | null;
 	whitelistTerms: string[] | null;
@@ -30,6 +31,7 @@ export class Website {
 	timeoutMultipliers: Record<string, number> | null;
 	useFlareSolverr: boolean;
 	proxyUrl: string | null;
+	headers: Record<string, string> | null;
 	createdAt: Date;
 	updatedAt: Date;
 }

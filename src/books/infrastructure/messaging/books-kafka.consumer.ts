@@ -22,13 +22,22 @@ import {
 	ScrapedChapter,
 } from '@books/application/services/book-content-update.service';
 import { BookCreationService } from '@books/application/services/book-creation.service';
+import {
+	ScanGroupService,
+	ScrapedScanGroup,
+} from '@books/application/services/scan-group.service';
 import { DEFAULT_LANGUAGE_CODE } from '@books/domain/constants/chapter.constants';
 import { Book } from '@books/domain/entities/book';
 import { Cover } from '@books/domain/entities/cover';
 import { ScrapingStatus } from '@books/domain/enums/scrapingStatus.enum';
-import { ChapterScrapingSharedService } from '@books/infrastructure/jobs/chapter-scraping.shared';
+import {
+	ChapterScrapingSharedService,
+	pendingChapterRequestKey,
+} from '@books/infrastructure/jobs/chapter-scraping.shared';
 import { StorageBucket } from '@common/enum/storage-bucket.enum';
 import { MediaUrlService } from '@common/services/media-url.service';
+import { toProcessedImagePath } from '@common/utils/image.utils';
+import { replaceUrl } from '@common/utils/url.utils';
 import { Controller, Inject, Logger } from '@nestjs/common';
 import { EventPattern, Payload } from '@nestjs/microservices';
 import { KafkaMessage } from 'kafkajs';
@@ -46,12 +55,14 @@ interface ScrapingBookCompletedPayload {
 	description?: string;
 	authors?: string[];
 	tags?: string[];
+	sensitiveContent?: string[];
 	chapters:
 		| Array<{
 				title: string;
 				url: string;
 				index?: number;
 				isFinal?: boolean;
+				scanGroups?: ScrapedScanGroup[];
 		  }>
 		| Record<
 				string,
@@ -61,6 +72,7 @@ interface ScrapingBookCompletedPayload {
 					index?: number;
 					isFinal?: boolean;
 					languageCode?: string;
+					scanGroups?: ScrapedScanGroup[];
 				}>
 		  >;
 	covers: Array<{
@@ -97,6 +109,28 @@ interface BatchCoversCompletedPayload {
 	>;
 }
 
+interface ChapterFailedPayload {
+	jobId?: string;
+	chapterId?: string;
+	error: string;
+	message?: string;
+}
+
+interface BookFailedPayload {
+	jobId?: string;
+	/** Ausente quando a falha é de um livro novo, que ainda não existe aqui. */
+	bookId?: string;
+	error: string;
+	message?: string;
+}
+
+interface CoversFailedPayload {
+	jobId?: string;
+	bookId?: string;
+	error: string;
+	message?: string;
+}
+
 interface TextMirroringCompletedPayload {
 	entityId: string;
 	source: 'CHAPTER' | 'COMMENT';
@@ -110,6 +144,7 @@ export class BooksKafkaConsumer {
 	constructor(
 		private readonly bookContentUpdateService: BookContentUpdateService,
 		private readonly bookCreationService: BookCreationService,
+		private readonly scanGroupService: ScanGroupService,
 		private readonly chapterScrapingShared: ChapterScrapingSharedService,
 		private readonly mediaUrlService: MediaUrlService,
 		private readonly redisService: RedisService,
@@ -153,6 +188,7 @@ export class BooksKafkaConsumer {
 					index: c.index,
 					isFinal: c.isFinal || false,
 					languageCode: DEFAULT_LANGUAGE_CODE,
+					scanGroups: c.scanGroups,
 				});
 			}
 		} else if (typeof chaptersData === 'object' && chaptersData !== null) {
@@ -165,6 +201,7 @@ export class BooksKafkaConsumer {
 							index: c.index,
 							isFinal: c.isFinal || false,
 							languageCode: c.languageCode || lang,
+							scanGroups: c.scanGroups,
 						});
 					}
 				}
@@ -192,13 +229,6 @@ export class BooksKafkaConsumer {
 			const bookId = data.bookId || data.book_id;
 			const jobId = data.jobId || data.job_id;
 
-			if (!bookId) {
-				this.logger.error(
-					'Mensagem de scraping de novo livro sem bookId!',
-				);
-				continue;
-			}
-
 			try {
 				const authors: CreateAuthorDto[] = (data.authors || []).map(
 					(name) => ({ name }),
@@ -206,18 +236,21 @@ export class BooksKafkaConsumer {
 
 				const targetUrl = data.targetUrl || data.target_url || '';
 
+				const chapters = this.parseChaptersFromPayload(data.chapters);
+
 				const dto: CreateBookDto = {
 					title: data.title || 'Unknown',
 					description: data.description,
 					originalUrl: targetUrl ? [targetUrl] : [],
 					authors,
 					tags: data.tags || [],
-					chapters: this.parseChaptersFromPayload(data.chapters),
+					sensitiveContent: data.sensitiveContent || [],
+					chapters,
 					cover: {
 						urlOrigin: targetUrl,
 						urlImgs: (data.covers || []).map((c) => ({
 							url: c.url,
-							title: 'Cover Image',
+							title: c.title || 'Cover Image',
 						})),
 					},
 					ignoreConflict: true,
@@ -228,14 +261,18 @@ export class BooksKafkaConsumer {
 				this.logger.log(
 					`Sucesso ao criar livro ${book.title} (ID: ${book.id}) a partir do scraping (Job: ${jobId || 'N/A'}).`,
 				);
+
+				await this.scanGroupService.creditChapters(book.id, chapters);
 			} catch (error) {
 				this.logger.error(
-					`Erro ao processar criação de livro ${bookId}: ${error instanceof Error ? error.message : String(error)}`,
+					`Erro ao processar criação de livro (Job: ${jobId || 'N/A'}): ${error instanceof Error ? error.message : String(error)}`,
 				);
 			} finally {
-				await this.redisService
-					.getClient()
-					.del(`lock:scraping:book:${bookId}`);
+				if (bookId) {
+					await this.redisService
+						.getClient()
+						.del(`lock:scraping:book:${bookId}`);
+				}
 			}
 		}
 	}
@@ -294,14 +331,16 @@ export class BooksKafkaConsumer {
 		}
 	}
 
+	/**
+	 * O scraper publica este evento antes de baixar as imagens, então ainda não há
+	 * página armazenada para registrar: só `scraping.chapter.completed` grava as
+	 * páginas e marca o capítulo como READY.
+	 */
 	@EventPattern('scraping.chapter.pages_extracted')
-	async handleChapterPagesExtracted(
+	handleChapterPagesExtracted(
 		@Payload() messages: KafkaMessage[] | ChapterCompletedPayload,
 	) {
 		const messageArray = Array.isArray(messages) ? messages : [messages];
-		this.logger.debug(
-			`handleChapterPagesExtracted: processando ${messageArray.length} mensagens`,
-		);
 
 		for (const message of messageArray) {
 			const data = this.parseMessage<ChapterCompletedPayload>(
@@ -313,32 +352,13 @@ export class BooksKafkaConsumer {
 			const pages = data.images || data.pages || data.results;
 
 			if (!chapterId) {
-				this.logger.error(
-					'Fast-Track: Mensagem de páginas extraídas sem ID!',
-				);
+				this.logger.error('Mensagem de páginas extraídas sem ID!');
 				continue;
 			}
 
-			if (!pages || !Array.isArray(pages)) {
-				this.logger.warn(
-					`Fast-Track: Capítulo ${chapterId} sem páginas extraídas no payload!`,
-				);
-				continue;
-			}
-
-			try {
-				await this.chapterScrapingShared.finalizeChapterScraping(
-					chapterId,
-					pages,
-				);
-				this.logger.log(
-					`Fast-Track: URLs de páginas registradas para o capítulo ${chapterId}.`,
-				);
-			} catch (error) {
-				this.logger.error(
-					`Fast-Track: Erro ao registrar páginas para o capítulo ${chapterId}: ${error instanceof Error ? error.message : String(error)}`,
-				);
-			}
+			this.logger.log(
+				`Capítulo ${chapterId}: ${pages?.length ?? 0} páginas extraídas, aguardando o download.`,
+			);
 		}
 	}
 
@@ -374,6 +394,18 @@ export class BooksKafkaConsumer {
 			}
 
 			try {
+				if (pages.length === 0) {
+					const reason = 'Nenhuma imagem encontrada no capítulo';
+					this.logger.error(
+						`Scraping do capítulo ${chapterId} falhou: ${reason}`,
+					);
+					await this.chapterScrapingShared.failChapterScraping(
+						chapterId,
+						reason,
+					);
+					continue;
+				}
+
 				await this.chapterScrapingShared.finalizeChapterScraping(
 					chapterId,
 					pages,
@@ -388,7 +420,7 @@ export class BooksKafkaConsumer {
 			} finally {
 				await this.redisService
 					.getClient()
-					.del(`lock:scraping:chapter:${chapterId}`);
+					.del(pendingChapterRequestKey(chapterId));
 			}
 		}
 	}
@@ -517,6 +549,7 @@ export class BooksKafkaConsumer {
 						cover.url = path;
 					}
 					cover.scrapingStatus = ScrapingStatus.READY;
+					cover.failureReportedAt = null;
 					await this.coverRepository.save(cover);
 				}
 
@@ -559,12 +592,18 @@ export class BooksKafkaConsumer {
 		const messageArray = Array.isArray(messages) ? messages : [messages];
 
 		for (const message of messageArray) {
-			const data = this.parseMessage<{ bookId: string; error: string }>(
-				message,
-			);
+			const data = this.parseMessage<CoversFailedPayload>(message);
 			if (!data) continue;
 
-			const { bookId } = data;
+			const { jobId, bookId } = data;
+
+			this.logger.error(
+				`Scraping de capas do livro ${bookId || 'desconhecido'} falhou (Job: ${jobId || 'N/A'}): ${data.message || data.error}`,
+			);
+
+			// O TypeORM ignora um critério undefined: sem o bookId, o update
+			// marcaria como ERROR as capas em PROCESS de todos os livros.
+			if (!bookId) continue;
 
 			try {
 				await this.coverRepository.update(
@@ -583,6 +622,67 @@ export class BooksKafkaConsumer {
 					.getClient()
 					.del(`lock:scraping:book:${bookId}`);
 			}
+		}
+	}
+
+	@EventPattern('scraping.chapter.failed')
+	async handleChapterScrapingFailed(@Payload() messages: KafkaMessage[]) {
+		const messageArray = Array.isArray(messages) ? messages : [messages];
+
+		for (const message of messageArray) {
+			const data = this.parseMessage<ChapterFailedPayload>(message);
+			if (!data) continue;
+
+			const { chapterId } = data;
+			const reason = data.message || data.error;
+
+			if (!chapterId) {
+				this.logger.error(
+					`Mensagem de falha de capítulo sem ID! Motivo: ${reason}`,
+				);
+				continue;
+			}
+
+			this.logger.error(
+				`Scraping do capítulo ${chapterId} falhou: ${reason}`,
+			);
+
+			try {
+				await this.chapterScrapingShared.failChapterScraping(
+					chapterId,
+					reason,
+				);
+			} catch (error) {
+				this.logger.error(
+					`Erro ao marcar falha do capítulo ${chapterId}: ${error instanceof Error ? error.message : String(error)}`,
+				);
+			} finally {
+				await this.redisService
+					.getClient()
+					.del(pendingChapterRequestKey(chapterId));
+			}
+		}
+	}
+
+	@EventPattern('scraping.book.failed')
+	async handleBookScrapingFailed(@Payload() messages: KafkaMessage[]) {
+		const messageArray = Array.isArray(messages) ? messages : [messages];
+
+		for (const message of messageArray) {
+			const data = this.parseMessage<BookFailedPayload>(message);
+			if (!data) continue;
+
+			const { jobId, bookId } = data;
+
+			this.logger.error(
+				`Scraping do livro ${bookId || 'novo'} falhou (Job: ${jobId || 'N/A'}): ${data.message || data.error}`,
+			);
+
+			if (!bookId) continue;
+
+			await this.redisService
+				.getClient()
+				.del(`lock:scraping:book:${bookId}`);
 		}
 	}
 
@@ -622,11 +722,11 @@ export class BooksKafkaConsumer {
 				if (!content) continue;
 
 				const internalUrlMap = new Map<string, string>();
-				for (const [originalUrl, pathValue] of Object.entries(urlMap)) {
-					const internalPath = pathValue;
-
+				for (const [originalUrl, rawPath] of Object.entries(urlMap)) {
+					// O file-processor apaga o arquivo de "processing/" ao concluir
+					// e nada reescreve o texto depois: grava já o destino final.
 					const internalUrl = this.mediaUrlService.resolveUrl(
-						internalPath,
+						toProcessedImagePath(rawPath),
 						StorageBucket.BOOKS,
 					);
 					internalUrlMap.set(originalUrl, internalUrl);
@@ -634,10 +734,19 @@ export class BooksKafkaConsumer {
 
 				let updatedContent = content;
 				internalUrlMap.forEach((internalUrl, originalUrl) => {
-					updatedContent = updatedContent
-						.split(originalUrl)
-						.join(internalUrl);
+					updatedContent = replaceUrl(
+						updatedContent,
+						originalUrl,
+						internalUrl,
+					);
 				});
+
+				if (updatedContent === content) {
+					this.logger.warn(
+						`Nenhuma URL de imagem substituída em ${source}: ${entityId}`,
+					);
+					continue;
+				}
 
 				if (source === 'CHAPTER') {
 					await this.chapterRepository.update(entityId, {

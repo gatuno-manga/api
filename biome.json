@@ -49,6 +49,16 @@
 					}
 				}
 			}
+		},
+		{
+			"include": ["src/infrastructure/database/migrations/*.ts"],
+			"linter": {
+				"rules": {
+					"style": {
+						"noUnusedTemplateLiteral": "off"
+					}
+				}
+			}
 		}
 	]
 }

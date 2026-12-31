@@ -1,4 +1,5 @@
 import { MEILI_CLIENT } from '@/infrastructure/meilisearch/meilisearch.constants';
+import { BookChaptersCursorOptionsDto } from '@books/application/dto/book-chapters-cursor-options.dto';
 import { I_AUTHOR_REPOSITORY } from '@books/application/ports/author-repository.interface';
 import { I_BOOK_REPOSITORY } from '@books/application/ports/book-repository.interface';
 import { I_CHAPTER_REPOSITORY } from '@books/application/ports/chapter-repository.interface';
@@ -32,8 +33,18 @@ describe('BookQueryService (Search Optimization)', () => {
 	let chapterRepository: any;
 	let coverRepository: any;
 	let userAccessPolicyService: any;
+	let sensitiveContentRepository: any;
 
 	beforeEach(async () => {
+		sensitiveContentRepository = {
+			findByNames: jest.fn().mockResolvedValue([{ id: 'sc-gore' }]),
+			findAll: jest.fn().mockResolvedValue([
+				{ id: 'sc-allowed', weight: 5 },
+				{ id: 'sc-heavy', weight: 5 },
+				{ id: 'sc-light', weight: 0 },
+			]),
+		};
+
 		meiliClient = {
 			index: jest.fn().mockReturnValue({
 				search: jest.fn().mockResolvedValue({
@@ -94,7 +105,10 @@ describe('BookQueryService (Search Optimization)', () => {
 				{ provide: I_PAGE_REPOSITORY, useValue: {} },
 				{ provide: I_TAG_REPOSITORY, useValue: {} },
 				{ provide: I_AUTHOR_REPOSITORY, useValue: {} },
-				{ provide: I_SENSITIVE_CONTENT_REPOSITORY, useValue: {} },
+				{
+					provide: I_SENSITIVE_CONTENT_REPOSITORY,
+					useValue: sensitiveContentRepository,
+				},
 				{ provide: SensitiveContentService, useValue: {} },
 				{ provide: getQueueToken('book-update-queue'), useValue: {} },
 				{ provide: getQueueToken('chapter-scraping'), useValue: {} },
@@ -119,9 +133,10 @@ describe('BookQueryService (Search Optimization)', () => {
 			'Solo',
 			expect.objectContaining({ limit: 10, offset: 0 }),
 		);
-		expect(bookRepository.findByIdsPreservingOrder).toHaveBeenCalledWith([
-			'book-1',
-		]);
+		expect(bookRepository.findByIdsPreservingOrder).toHaveBeenCalledWith(
+			['book-1'],
+			{ effectiveMaxWeightSensitiveContent: 0 },
+		);
 		expect(result.data[0].id).toBe('book-1');
 	});
 
@@ -167,6 +182,77 @@ describe('BookQueryService (Search Optimization)', () => {
 
 		expect(bookRepository.findWithFilters).toHaveBeenCalled();
 		expect(result.data[0].id).toBe('fallback-book');
+	});
+
+	describe('search filters', () => {
+		const searchOptions = (values: Partial<BookPageOptionsDto>) =>
+			Object.assign(new BookPageOptionsDto(), {
+				search: 'Solo',
+				...values,
+			});
+		const searchFilters = () =>
+			meiliClient
+				.index()
+				.search.mock.calls.map((call: any[]) => call[1].filter);
+
+		it('should resolve sensitive content names to the ids the index holds', async () => {
+			await service.getAllBooks(
+				searchOptions({ sensitiveContent: ['Gore'] }),
+				0,
+				'user-1',
+				[],
+			);
+
+			expect(searchFilters()[0]).toContain(
+				'(sensitiveContentIds = "sc-gore")',
+			);
+		});
+
+		it('should let a policy allowance through, as the list does', async () => {
+			userAccessPolicyService.evaluateListAccessContext.mockResolvedValue(
+				{
+					effectiveMaxWeightSensitiveContent: 0,
+					allowSensitiveContentIds: ['sc-allowed'],
+				},
+			);
+
+			await service.getAllBooks(searchOptions({}), 0, 'user-1', []);
+
+			expect(searchFilters()[0]).toContain(
+				'NOT (sensitiveContentIds = "sc-heavy")',
+			);
+		});
+
+		it('should answer an author search from MySQL while the index has no authorIds', async () => {
+			bookRepository.findWithFilters.mockResolvedValue([
+				[{ id: 'from-mysql', covers: [] }],
+				1,
+			]);
+
+			const result = await service.getAllBooks(
+				searchOptions({ authors: ['author-1'] }),
+				0,
+				'user-1',
+				[],
+			);
+
+			expect(searchFilters()).toEqual(['authorIds NOT EXISTS']);
+			expect(result.data[0].id).toBe('from-mysql');
+		});
+
+		it('should search by author once every document has authorIds', async () => {
+			meiliClient.index().search.mockResolvedValueOnce({ hits: [] });
+
+			await service.getAllBooks(
+				searchOptions({ authors: ['author-1'] }),
+				0,
+				'user-1',
+				[],
+			);
+
+			expect(searchFilters()[1]).toContain('(authorIds = "author-1")');
+			expect(bookRepository.findWithFilters).not.toHaveBeenCalled();
+		});
 	});
 
 	describe('classification on list items (offline filtering)', () => {
@@ -336,7 +422,7 @@ describe('BookQueryService (Search Optimization)', () => {
 	});
 
 	describe('cover variant selection on listing', () => {
-		it('should serve the smallest variant when the cover has variants', async () => {
+		it('should serve the list size as the cover and offer every size to the client', async () => {
 			const options = new BookPageOptionsDto();
 			options.search = undefined;
 
@@ -358,6 +444,10 @@ describe('BookQueryService (Search Optimization)', () => {
 										width: 300,
 										path: 'ab/original_w300.webp',
 										metadata: { width: 300, height: 444 },
+									},
+									{
+										width: 75,
+										path: 'ab/original_w75.webp',
 									},
 								],
 							},
@@ -385,6 +475,11 @@ describe('BookQueryService (Search Optimization)', () => {
 				width: 300,
 				height: 444,
 			});
+			expect((result.data[0] as any).coverVariants).toEqual([
+				{ width: 600, url: 'https://cdn/ab/original_w600.webp' },
+				{ width: 300, url: 'https://cdn/ab/original_w300.webp' },
+				{ width: 75, url: 'https://cdn/ab/original_w75.webp' },
+			]);
 		});
 
 		it('should fall back to the original cover when there are no variants', async () => {
@@ -644,13 +739,10 @@ describe('BookQueryService (Search Optimization)', () => {
 				);
 				expect(
 					bookRepository.findByIdsPreservingOrder,
-				).toHaveBeenCalledWith([
-					'hit-0',
-					'hit-1',
-					'hit-2',
-					'hit-3',
-					'hit-4',
-				]);
+				).toHaveBeenCalledWith(
+					['hit-0', 'hit-1', 'hit-2', 'hit-3', 'hit-4'],
+					expect.anything(),
+				);
 				expect(result.hasNextPage).toBe(true);
 				expect(result.nextCursor).toBe(
 					encodeSearchCursor(soloSearch, 15),
@@ -727,6 +819,62 @@ describe('BookQueryService (Search Optimization)', () => {
 					6,
 				);
 			});
+		});
+	});
+
+	describe('chapter list paging', () => {
+		// 250 chapters, as the repository would answer them: after the cursor
+		// position, at most the requested number of rows.
+		const chapters = Array.from({ length: 250 }, (_, position) => ({
+			id: `550e8400-e29b-41d4-a716-${String(position).padStart(12, '0')}`,
+			index: position + 1,
+			languageCode: 'en',
+		}));
+
+		beforeEach(() => {
+			bookRepository.findById = jest.fn().mockResolvedValue({});
+			userAccessPolicyService.evaluateAccessForBook = jest
+				.fn()
+				.mockResolvedValue({ blocked: false });
+			chapterRepository.findAvailableLanguagesByBookId = jest
+				.fn()
+				.mockResolvedValue(['en']);
+			chapterRepository.findChaptersByBookIdWithCursor = jest.fn(
+				async (_bookId, { after, limit }) =>
+					chapters
+						.filter(
+							(chapter) => chapter.index > (after?.index ?? 0),
+						)
+						.slice(0, limit),
+			);
+		});
+
+		const page = (cursor?: string) => {
+			const options = new BookChaptersCursorOptionsDto();
+			options.cursor = cursor;
+			options.limit = 100;
+			return service.getChapters('book-1', options);
+		};
+
+		it('should report a next page until every chapter is served once', async () => {
+			const first = await page();
+			const second = await page(first.nextCursor as string);
+			const third = await page(second.nextCursor as string);
+
+			expect(
+				[first, second, third].map((result) => result.hasNextPage),
+			).toEqual([true, true, false]);
+			expect(third.nextCursor).toBeNull();
+			const served = [first, second, third].flatMap((result) =>
+				result.data.map((chapter) => chapter.id),
+			);
+			expect(served).toEqual(chapters.map((chapter) => chapter.id));
+		});
+
+		it('should reject a cursor it cannot continue', async () => {
+			await expect(page('MTAw')).rejects.toThrow(
+				InvalidBookListCursorException,
+			);
 		});
 	});
 

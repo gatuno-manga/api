@@ -7,8 +7,9 @@ import { TagsService } from '@books/application/services/tags.service';
 import { StorageBucket } from '@common/enum/storage-bucket.enum';
 import { CACHE_MANAGER } from '@nestjs/cache-manager';
 import { Test, TestingModule } from '@nestjs/testing';
+import { CurrentUserDto } from 'src/auth/application/dto/current-user.dto';
 import { MediaUrlService } from 'src/common/services/media-url.service';
-import { CoverModel } from '../models/book.model';
+import { BookModel, CoverModel } from '../models/book.model';
 import { PageModel } from '../models/page.model';
 import { BookResolver } from './book.resolver';
 import { CoverResolver, PageResolver } from './media.resolver';
@@ -44,6 +45,18 @@ describe('Media Resolvers', () => {
 		expect(result).toBe('http://s3.com/path/to/cover.jpg');
 		expect(mediaUrlService.resolveUrl).toHaveBeenCalledWith(
 			'path/to/cover.jpg',
+			StorageBucket.BOOKS,
+		);
+	});
+
+	it('CoverResolver should resolve thumbnail URLs', () => {
+		const mockCover = { thumbnailUrl: 'ab/cover_w300.webp' } as CoverModel;
+
+		const result = coverResolver.resolveThumbnailUrl(mockCover);
+
+		expect(result).toBe('http://s3.com/ab/cover_w300.webp');
+		expect(mediaUrlService.resolveUrl).toHaveBeenCalledWith(
+			'ab/cover_w300.webp',
 			StorageBucket.BOOKS,
 		);
 	});
@@ -139,6 +152,35 @@ describe('BookResolver', () => {
 		expect(result[0].url).toBe('path/to/cover1.jpg');
 	});
 
+	it.each([
+		[
+			'the list size, not a smaller one,',
+			[
+				{ width: 600, path: 'ab/cover_w600.webp' },
+				{ width: 300, path: 'ab/cover_w300.webp' },
+				{ width: 75, path: 'ab/cover_w75.webp' },
+			],
+			'ab/cover_w300.webp',
+		],
+		['the original when it has no variants', null, 'ab/cover.webp'],
+	])(
+		'should offer %s as the cover thumbnail',
+		async (_case, variants, thumbnailUrl) => {
+			(
+				dataLoaderService.coversLoader.load as jest.Mock
+			).mockResolvedValue([
+				{ id: 'cover-1', url: 'ab/cover.webp', variants },
+			]);
+
+			const [cover] = await resolver.getBookCovers({
+				id: '1',
+			} as BookModel);
+
+			expect(cover.thumbnailUrl).toBe(thumbnailUrl);
+			expect(cover.url).toBe('ab/cover.webp');
+		},
+	);
+
 	it('should resolve the main cover URL in getBookCover', async () => {
 		const result = await resolver.getBookCover({
 			cover: 'path/to/main.jpg',
@@ -149,5 +191,66 @@ describe('BookResolver', () => {
 			'path/to/main.jpg',
 			StorageBucket.BOOKS,
 		);
+	});
+});
+
+describe('BookResolver chapters filter', () => {
+	const getChapters = jest.fn().mockResolvedValue({ data: [] });
+	const resolver = new BookResolver(
+		...([{ getChapters }] as unknown as ConstructorParameters<
+			typeof BookResolver
+		>),
+	);
+
+	it.each([
+		[10000, 500],
+		[500, 500],
+		[30, 30],
+		[undefined, 100],
+	])(
+		'should ask for at most the REST maximum (%s -> %s)',
+		async (limit, expected) => {
+			await resolver.getBookChapters({ id: 'book-1' } as BookModel, {
+				limit,
+			});
+
+			expect(getChapters.mock.lastCall?.[1].limit).toBe(expected);
+		},
+	);
+});
+
+describe('BookResolver readingProgress', () => {
+	const progress = { chaptersRead: 3, lastChapter: null };
+	const readingProgressLoader = jest.fn().mockReturnValue({
+		load: jest.fn().mockResolvedValue(progress),
+	});
+	const resolver = new BookResolver(
+		...([
+			undefined,
+			undefined,
+			undefined,
+			undefined,
+			undefined,
+			{ readingProgressLoader },
+		] as unknown as ConstructorParameters<typeof BookResolver>),
+	);
+	const book = { id: 'book-1' } as BookModel;
+
+	beforeEach(() => {
+		readingProgressLoader.mockClear();
+	});
+
+	it('answers with the progress of the signed-in caller', async () => {
+		const user = { userId: 'reader-1' } as CurrentUserDto;
+
+		await expect(resolver.getReadingProgress(book, user)).resolves.toBe(
+			progress,
+		);
+		expect(readingProgressLoader).toHaveBeenCalledWith('reader-1');
+	});
+
+	it('is null for visitors, without looking progress up', async () => {
+		await expect(resolver.getReadingProgress(book)).resolves.toBeNull();
+		expect(readingProgressLoader).not.toHaveBeenCalled();
 	});
 });

@@ -4,6 +4,7 @@ import {
 	createHash,
 	randomBytes,
 } from 'node:crypto';
+import { mfaAlreadyEnabled } from '@auth/application/errors/auth-error';
 import { UserMfa } from '@auth/infrastructure/database/entities/user-mfa.entity';
 import { CACHE_MANAGER } from '@nestjs/cache-manager';
 import {
@@ -142,6 +143,9 @@ export class MfaService {
 		}
 
 		const config = await this.getOrCreateConfig(userId);
+		if (config.isTotpEnabled) {
+			throw mfaAlreadyEnabled();
+		}
 		const secret = authenticator.generateSecret();
 		const encryptedSecret = this.encryptSecret(secret);
 		const otpauthUri = authenticator.keyuri(

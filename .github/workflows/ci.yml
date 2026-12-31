@@ -39,6 +39,9 @@ jobs:
 
   build-and-publish:
     needs: [pre_job, ci]
+    permissions:
+      contents: read
+      packages: write
     if: |
       always() &&
       !cancelled() &&
