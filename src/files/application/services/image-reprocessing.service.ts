@@ -1,5 +1,6 @@
 import { AppConfigService } from '@/infrastructure/app-config/app-config.service';
 import { COVER_VARIANT_WIDTHS } from '@books/domain/constants/cover.constants';
+import { ImageVariant } from '@common/domain/value-objects/image-variant.vo';
 import { StorageBucket } from '@common/enum/storage-bucket.enum';
 import { toProcessedImagePath } from '@common/utils/image.utils';
 import type { EventPublisherPort } from '@files/application/ports/event-publisher.port';
@@ -10,6 +11,11 @@ import { DataSource } from 'typeorm';
 export interface ReprocessRecord {
 	id: string | number;
 	path: string;
+}
+
+interface OutdatedRecord extends ReprocessRecord {
+	variants?: ImageVariant[] | null;
+	originalWidth?: number | null;
 }
 
 interface ReprocessTable {
@@ -54,9 +60,34 @@ function notDeletedClause(table: ReprocessTable): string {
 }
 
 /**
+ * Uma largura maior ou igual à da original não conta como faltante: o
+ * file-processor nunca a gera, e a capa ficaria para sempre no filtro.
+ */
+function missingWidthsClause(table: ReprocessTable): string {
+	return (table.widths ?? [])
+		.map(
+			(width) =>
+				` OR (JSON_EXTRACT(metadata, '$.width') > ${width} AND NOT JSON_CONTAINS(COALESCE(variants, JSON_ARRAY()), JSON_OBJECT('width', ${width})))`,
+		)
+		.join('');
+}
+
+function findMissingWidths(
+	table: ReprocessTable,
+	record: OutdatedRecord,
+): number[] | undefined {
+	const originalWidth = record.originalWidth ?? Number.POSITIVE_INFINITY;
+	const storedWidths = (record.variants ?? []).map(({ width }) => width);
+	const missing = table.widths?.filter(
+		(width) => width < originalWidth && !storedWidths.includes(width),
+	);
+	return missing?.length ? missing : undefined;
+}
+
+/**
  * Identifica e reenvia ao file-processor imagens que precisam de processamento:
  * uploads que nunca terminaram, imagens sem metadados e (só capas) imagens sem
- * variantes de resolução menor. Usado tanto pelo cron recorrente quanto pelo
+ * alguma das variantes de resolução menor. Usado tanto pelo cron recorrente quanto pelo
  * endpoint admin de disparo manual.
  */
 @Injectable()
@@ -127,6 +158,7 @@ export class ImageReprocessingService {
 				rawPath: record.path,
 				targetPath: toProcessedImagePath(record.path),
 				isBackfill: false,
+				widths: table.widths,
 			});
 			if (published) requested++;
 		}
@@ -142,29 +174,30 @@ export class ImageReprocessingService {
 
 	/**
 	 * Casos B e C: já está no bucket final, mas falta metadata (pHash) ou,
-	 * exclusivamente para capas, faltam variantes de resolução menor.
-	 * isBackfill:true evita reencodar a imagem original.
+	 * exclusivamente para capas, faltam variantes de resolução menor. Só as
+	 * larguras que faltam são pedidas, e isBackfill:true evita reencodar a
+	 * imagem original.
 	 */
 	private async reprocessOutdated(
 		table: ReprocessTable,
 		batchSize: number,
 	): Promise<number> {
-		const missingVariantsClause = table.widths
-			? ` OR (variants IS NULL AND JSON_EXTRACT(metadata, '$.width') > ${Math.min(...table.widths)})`
+		const variantColumns = table.widths
+			? ", variants, JSON_EXTRACT(metadata, '$.width') as originalWidth"
 			: '';
 
 		const sql = [
-			`SELECT id, ${table.pathColumn} as path FROM ${table.name}`,
+			`SELECT id, ${table.pathColumn} as path${variantColumns} FROM ${table.name}`,
 			`WHERE ${table.pathColumn} != ''`,
 			`AND ${table.pathColumn} != 'null'`,
 			`AND ${table.pathColumn} NOT LIKE '%/null'`,
 			`AND ${table.pathColumn} NOT LIKE 'processing/%'`,
 			`AND ${table.pathColumn} NOT LIKE 'http%'${notDeletedClause(table)}`,
-			`AND ((metadata IS NULL OR JSON_EXTRACT(metadata, '$.pHash') IS NULL)${missingVariantsClause})`,
+			`AND ((metadata IS NULL OR JSON_EXTRACT(metadata, '$.pHash') IS NULL)${missingWidthsClause(table)})`,
 			'ORDER BY id ASC LIMIT ?',
 		].join(' ');
 
-		const records: ReprocessRecord[] = await this.dataSource.query(sql, [
+		const records: OutdatedRecord[] = await this.dataSource.query(sql, [
 			batchSize,
 		]);
 
@@ -175,6 +208,7 @@ export class ImageReprocessingService {
 				rawPath: `${table.bucket}/${key}`,
 				targetPath: key,
 				isBackfill: true,
+				widths: findMissingWidths(table, record),
 			});
 			if (published) requested++;
 		}
@@ -190,7 +224,12 @@ export class ImageReprocessingService {
 
 	private async publish(
 		table: ReprocessTable,
-		event: { rawPath: string; targetPath: string; isBackfill: boolean },
+		event: {
+			rawPath: string;
+			targetPath: string;
+			isBackfill: boolean;
+			widths?: number[];
+		},
 	): Promise<boolean> {
 		try {
 			await this.eventPublisher.publishImageProcessingRequest({
@@ -198,7 +237,7 @@ export class ImageReprocessingService {
 				targetBucket: table.bucket,
 				targetPath: event.targetPath,
 				isBackfill: event.isBackfill,
-				widths: table.widths,
+				widths: event.widths,
 			});
 			return true;
 		} catch (err) {
@@ -254,6 +293,7 @@ export class ImageReprocessingService {
 				rawPath: cover.path,
 				targetPath: toProcessedImagePath(cover.path),
 				isBackfill: false,
+				widths: coversTable.widths,
 			});
 		}
 
@@ -262,6 +302,7 @@ export class ImageReprocessingService {
 			rawPath: `${coversTable.bucket}/${key}`,
 			targetPath: key,
 			isBackfill: true,
+			widths: coversTable.widths,
 		});
 	}
 }

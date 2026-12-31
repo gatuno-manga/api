@@ -11,6 +11,7 @@ import { ChapterCommentsService } from '@books/application/services/chapter-comm
 import { ChapterService } from '@books/application/services/chapter.service';
 import { TagsService } from '@books/application/services/tags.service';
 import { resolveLocalizedField } from '@books/application/utils/localization.utils';
+import { LIST_COVER_WIDTH } from '@books/domain/constants/cover.constants';
 import { AuthorBiography } from '@books/domain/entities/author-biography';
 import { BookFilterInput } from '@books/infrastructure/graphql/models/book-filter.input';
 import {
@@ -43,7 +44,7 @@ import {
 import { CurrentUserDto } from 'src/auth/application/dto/current-user.dto';
 import { GqlCurrentUser } from 'src/auth/infrastructure/framework/gql-current-user.decorator';
 import { OptionalGqlJwtAuthGuard } from 'src/auth/infrastructure/framework/optional-gql-jwt-auth.guard';
-import { findSmallestVariant } from 'src/common/domain/value-objects/image-variant.vo';
+import { findSmallestVariantFrom } from 'src/common/domain/value-objects/image-variant.vo';
 import { GraphQLCacheInterceptor } from 'src/common/interceptors/graphql-cache.interceptor';
 import { UserAwareCacheInterceptor } from 'src/common/interceptors/user-aware-cache.interceptor';
 import { CursorPageDto } from 'src/common/pagination/cursor-page.dto';
@@ -265,7 +266,8 @@ export class BookResolver {
 			id: cover.id,
 			url: cover.url,
 			thumbnailUrl:
-				findSmallestVariant(cover.variants)?.path ?? cover.url,
+				findSmallestVariantFrom(cover.variants, LIST_COVER_WIDTH)
+					?.path ?? cover.url,
 			isMain: cover.selected,
 			metadata: cover.metadata as ImageMetadataModel,
 		}));

@@ -115,6 +115,16 @@ class BookListCoverDto {
 	deletedAt: Date | null;
 }
 
+class BookListCoverVariantDto {
+	@ApiProperty({ example: 150 })
+	width: number;
+
+	@ApiProperty({
+		example: 'https://cdn.example.com/books/ab/cover_w150.webp',
+	})
+	url: string;
+}
+
 class BookListAlternativeTitleDto {
 	@ApiProperty({ example: '550e8400-e29b-41d4-a716-446655440000' })
 	id: string;
@@ -195,12 +205,20 @@ export class BookListItemDto {
 
 	@ApiProperty({
 		example: 'https://cdn.example.com/books/ab/cover_w300.webp',
-		description: 'Smallest available rendition of the selected cover',
+		description:
+			'Selected cover at 300 px wide, or the closest larger rendition when there is none',
 	})
 	cover: string;
 
 	@ApiProperty({ type: Object, nullable: true })
 	coverMetadata: Record<string, unknown> | null;
+
+	@ApiProperty({
+		type: [BookListCoverVariantDto],
+		description:
+			'Renditions of the selected cover, for clients to pick by display size; empty until they are generated',
+	})
+	coverVariants: BookListCoverVariantDto[];
 
 	@ApiProperty({
 		type: [BookListCoverDto],

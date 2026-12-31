@@ -6,7 +6,7 @@ export function ApiDocsBackfill() {
 		ApiOperation({
 			summary: 'Reprocess pending images',
 			description:
-				'Scan for images stuck in processing, without pHash metadata, or (covers only) without smaller resolution variants, and request (re)processing (Admin only)',
+				'Scan for images stuck in processing, without pHash metadata, or (covers only) missing any smaller resolution variant, and request (re)processing (Admin only)',
 		}),
 		ApiResponse({
 			status: 202,

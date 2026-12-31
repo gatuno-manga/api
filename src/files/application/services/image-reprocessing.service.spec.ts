@@ -111,34 +111,87 @@ describe('ImageReprocessingService', () => {
 			}
 		});
 
-		it('only checks for missing variants on the covers table, strictly wider than the smallest configured width', async () => {
+		it('looks for each missing width on covers only, ignoring widths the original cannot provide', async () => {
 			await service.reprocessAll();
 
-			const queriesByTable = dataSourceMock.query.mock.calls.reduce(
-				(acc: Record<string, string[]>, call: unknown[]) => {
-					const sql = call[0] as string;
-					const table = /FROM (\w+)/.exec(sql)?.[1] ?? 'unknown';
-					acc[table] = [...(acc[table] || []), sql];
-					return acc;
-				},
-				{},
+			const [outdatedCovers] = queriesFor('covers').filter((sql) =>
+				sql.includes('NOT LIKE'),
 			);
-
-			const smallestWidth = Math.min(...COVER_VARIANT_WIDTHS);
-			for (const sql of queriesByTable.covers) {
-				if (sql.includes('variants')) {
-					expect(sql).toContain('variants IS NULL');
-					expect(sql).toContain(`> ${smallestWidth}`);
-					expect(sql).not.toContain(`>= ${smallestWidth}`);
-				}
+			for (const width of COVER_VARIANT_WIDTHS) {
+				expect(outdatedCovers).toContain(
+					`JSON_EXTRACT(metadata, '$.width') > ${width} AND NOT JSON_CONTAINS(`,
+				);
+				expect(outdatedCovers).toContain(
+					`JSON_OBJECT('width', ${width})`,
+				);
 			}
 
 			for (const table of ['pages', 'user_images']) {
-				for (const sql of queriesByTable[table]) {
+				for (const sql of queriesFor(table)) {
 					expect(sql).not.toContain('variants');
 				}
 			}
 		});
+
+		it.each([
+			{
+				scenario: 'only the sizes added after the cover was processed',
+				variants: [{ width: 600 }, { width: 300 }],
+				originalWidth: 1920,
+				widths: [150, 75],
+			},
+			{
+				scenario: 'every size when the cover has none',
+				variants: null,
+				originalWidth: 1920,
+				widths: [600, 300, 150, 75],
+			},
+			{
+				scenario: 'only sizes smaller than the original',
+				variants: null,
+				originalWidth: 300,
+				widths: [150, 75],
+			},
+			{
+				scenario:
+					'the sizes not stored when the original width is unknown',
+				variants: [{ width: 600 }],
+				originalWidth: null,
+				widths: [300, 150, 75],
+			},
+			{
+				scenario: 'no size when only the metadata is missing',
+				variants: [600, 300, 150, 75].map((width) => ({ width })),
+				originalWidth: null,
+				widths: undefined,
+			},
+		])(
+			'requests $scenario',
+			async ({ variants, originalWidth, widths }) => {
+				dataSourceMock.query.mockImplementation((sql: string) =>
+					Promise.resolve(
+						sql.includes('FROM covers') && sql.includes('NOT LIKE')
+							? [
+									{
+										id: 'cover-1',
+										path: 'ab/uuid.webp',
+										variants,
+										originalWidth,
+									},
+								]
+							: [],
+					),
+				);
+
+				await service.reprocessAll();
+
+				expect(
+					eventPublisherMock.publishImageProcessingRequest,
+				).toHaveBeenCalledWith(
+					expect.objectContaining({ isBackfill: true, widths }),
+				);
+			},
+		);
 
 		it('republishes stuck covers as non-backfill requests, with widths, deriving the target path from the raw key', async () => {
 			dataSourceMock.query.mockImplementation((sql: string) => {

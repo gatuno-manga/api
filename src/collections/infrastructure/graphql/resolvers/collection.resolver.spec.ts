@@ -12,10 +12,11 @@ describe('CollectionResolver', () => {
 
 	it.each([
 		[
-			'the smallest variant',
+			'the list size, not a smaller one,',
 			[
 				{ width: 600, path: 'ab/cover_w600.webp' },
 				{ width: 300, path: 'ab/cover_w300.webp' },
+				{ width: 75, path: 'ab/cover_w75.webp' },
 			],
 			'ab/cover_w300.webp',
 		],

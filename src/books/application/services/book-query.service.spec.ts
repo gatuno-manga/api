@@ -422,7 +422,7 @@ describe('BookQueryService (Search Optimization)', () => {
 	});
 
 	describe('cover variant selection on listing', () => {
-		it('should serve the smallest variant when the cover has variants', async () => {
+		it('should serve the list size as the cover and offer every size to the client', async () => {
 			const options = new BookPageOptionsDto();
 			options.search = undefined;
 
@@ -444,6 +444,10 @@ describe('BookQueryService (Search Optimization)', () => {
 										width: 300,
 										path: 'ab/original_w300.webp',
 										metadata: { width: 300, height: 444 },
+									},
+									{
+										width: 75,
+										path: 'ab/original_w75.webp',
 									},
 								],
 							},
@@ -471,6 +475,11 @@ describe('BookQueryService (Search Optimization)', () => {
 				width: 300,
 				height: 444,
 			});
+			expect((result.data[0] as any).coverVariants).toEqual([
+				{ width: 600, url: 'https://cdn/ab/original_w600.webp' },
+				{ width: 300, url: 'https://cdn/ab/original_w300.webp' },
+				{ width: 75, url: 'https://cdn/ab/original_w75.webp' },
+			]);
 		});
 
 		it('should fall back to the original cover when there are no variants', async () => {

@@ -9,6 +9,7 @@ import {
 	IBookRepository,
 	I_BOOK_REPOSITORY,
 } from '@books/application/ports/book-repository.interface';
+import { LIST_COVER_WIDTH } from '@books/domain/constants/cover.constants';
 import { Book } from '@books/domain/entities/book';
 import {
 	BookRelationship,
@@ -23,7 +24,7 @@ import {
 	NotFoundException,
 } from '@nestjs/common';
 import { ImageMetadata } from 'src/common/domain/value-objects/image-metadata.vo';
-import { findSmallestVariant } from 'src/common/domain/value-objects/image-variant.vo';
+import { findSmallestVariantFrom } from 'src/common/domain/value-objects/image-variant.vo';
 import { StorageBucket } from 'src/common/enum/storage-bucket.enum';
 import { CursorPageDto } from 'src/common/pagination/cursor-page.dto';
 import {
@@ -202,7 +203,10 @@ export class BookBookRelationshipService {
 				relatedBookSource.covers?.find((c) => c.selected) ||
 				relatedBookSource.covers?.[0] ||
 				null;
-			const thumbnail = findSmallestVariant(selectedCover?.variants);
+			const thumbnail = findSmallestVariantFrom(
+				selectedCover?.variants,
+				LIST_COVER_WIDTH,
+			);
 			const relatedBook = {
 				...relatedBookSource,
 				cover: this.mediaUrlService.resolveUrl(

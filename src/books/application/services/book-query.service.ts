@@ -53,6 +53,7 @@ import {
 	resolveChapterListRequest,
 } from '@books/application/utils/chapter-list-cursor';
 import { resolveLocalizedField } from '@books/application/utils/localization.utils';
+import { LIST_COVER_WIDTH } from '@books/domain/constants/cover.constants';
 import { AlternativeTitle } from '@books/domain/entities/alternative-title';
 import { AuthorBiography } from '@books/domain/entities/author-biography';
 import { Book } from '@books/domain/entities/book';
@@ -76,7 +77,7 @@ import { Job, Queue } from 'bullmq';
 import { isUUID } from 'class-validator';
 import { Meilisearch } from 'meilisearch';
 import { ImageMetadata } from 'src/common/domain/value-objects/image-metadata.vo';
-import { findSmallestVariant } from 'src/common/domain/value-objects/image-variant.vo';
+import { findSmallestVariantFrom } from 'src/common/domain/value-objects/image-variant.vo';
 import { PaginationMode } from 'src/common/enum/pagination-mode.enum';
 import { StorageBucket } from 'src/common/enum/storage-bucket.enum';
 import { CursorPageDto } from 'src/common/pagination/cursor-page.dto';
@@ -117,6 +118,7 @@ type CursorQuery = {
 type BookListItem = Omit<Book, 'covers'> & {
 	cover: string | null;
 	coverMetadata: ImageMetadata | null;
+	coverVariants: { width: number; url: string }[];
 };
 
 @Injectable()
@@ -227,9 +229,9 @@ export class BookQueryService {
 	}
 
 	/**
-	 * Escolhe a rendition a ser servida na listagem: a menor variante disponível
-	 * (imagem cheia é desnecessária em um card de lista), com fallback para a
-	 * capa original quando não há variantes (ex: capas ainda não reprocessadas).
+	 * Escolhe a rendition a ser servida na listagem: a menor variante que ainda
+	 * fica nítida em um card (LIST_COVER_WIDTH), com fallback para a capa
+	 * original quando não há (ex: capas estreitas ou ainda não reprocessadas).
 	 */
 	private resolveListCover(cover: Cover | null): {
 		url: string;
@@ -242,15 +244,18 @@ export class BookQueryService {
 			};
 		}
 
-		const smallestVariant = findSmallestVariant(cover.variants);
+		const listVariant = findSmallestVariantFrom(
+			cover.variants,
+			LIST_COVER_WIDTH,
+		);
 
-		if (smallestVariant) {
+		if (listVariant) {
 			return {
 				url: this.mediaUrlService.resolveUrl(
-					smallestVariant.path,
+					listVariant.path,
 					StorageBucket.BOOKS,
 				),
-				metadata: smallestVariant.metadata || cover.metadata,
+				metadata: listVariant.metadata || cover.metadata,
 			};
 		}
 
@@ -261,6 +266,18 @@ export class BookQueryService {
 			),
 			metadata: cover.metadata,
 		};
+	}
+
+	private resolveCoverVariants(
+		cover: Cover | null,
+	): BookListItem['coverVariants'] {
+		return (cover?.variants ?? []).map((variant) => ({
+			width: variant.width,
+			url: this.mediaUrlService.resolveUrl(
+				variant.path,
+				StorageBucket.BOOKS,
+			),
+		}));
 	}
 
 	async getAllBooks(
@@ -546,6 +563,7 @@ export class BookQueryService {
 				...mappedBook,
 				cover: listCover.url,
 				coverMetadata: listCover.metadata,
+				coverVariants: this.resolveCoverVariants(selectedCover),
 			} as BookListItem;
 		});
 	}
@@ -867,6 +885,7 @@ export class BookQueryService {
 				...b,
 				cover: null,
 				coverMetadata: null,
+				coverVariants: [],
 			} as unknown as BookListItem;
 		});
 
