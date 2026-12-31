@@ -97,6 +97,21 @@ interface BatchCoversCompletedPayload {
 	>;
 }
 
+interface ChapterFailedPayload {
+	jobId?: string;
+	chapterId?: string;
+	error: string;
+	message?: string;
+}
+
+interface BookFailedPayload {
+	jobId?: string;
+	/** Ausente quando a falha é de um livro novo, que ainda não existe aqui. */
+	bookId?: string;
+	error: string;
+	message?: string;
+}
+
 interface TextMirroringCompletedPayload {
 	entityId: string;
 	source: 'CHAPTER' | 'COMMENT';
@@ -566,6 +581,67 @@ export class BooksKafkaConsumer {
 					.getClient()
 					.del(`lock:scraping:book:${bookId}`);
 			}
+		}
+	}
+
+	@EventPattern('scraping.chapter.failed')
+	async handleChapterScrapingFailed(@Payload() messages: KafkaMessage[]) {
+		const messageArray = Array.isArray(messages) ? messages : [messages];
+
+		for (const message of messageArray) {
+			const data = this.parseMessage<ChapterFailedPayload>(message);
+			if (!data) continue;
+
+			const { chapterId } = data;
+			const reason = data.message || data.error;
+
+			if (!chapterId) {
+				this.logger.error(
+					`Mensagem de falha de capítulo sem ID! Motivo: ${reason}`,
+				);
+				continue;
+			}
+
+			this.logger.error(
+				`Scraping do capítulo ${chapterId} falhou: ${reason}`,
+			);
+
+			try {
+				await this.chapterScrapingShared.failChapterScraping(
+					chapterId,
+					reason,
+				);
+			} catch (error) {
+				this.logger.error(
+					`Erro ao marcar falha do capítulo ${chapterId}: ${error instanceof Error ? error.message : String(error)}`,
+				);
+			} finally {
+				await this.redisService
+					.getClient()
+					.del(`lock:scraping:chapter:${chapterId}`);
+			}
+		}
+	}
+
+	@EventPattern('scraping.book.failed')
+	async handleBookScrapingFailed(@Payload() messages: KafkaMessage[]) {
+		const messageArray = Array.isArray(messages) ? messages : [messages];
+
+		for (const message of messageArray) {
+			const data = this.parseMessage<BookFailedPayload>(message);
+			if (!data) continue;
+
+			const { jobId, bookId } = data;
+
+			this.logger.error(
+				`Scraping do livro ${bookId || 'novo'} falhou (Job: ${jobId || 'N/A'}): ${data.message || data.error}`,
+			);
+
+			if (!bookId) continue;
+
+			await this.redisService
+				.getClient()
+				.del(`lock:scraping:book:${bookId}`);
 		}
 	}
 
