@@ -57,6 +57,10 @@ export class Cover {
 	})
 	retries: number;
 
+	/** When the permanent failure was reported; a reset, a success, or a new attempt clears it. */
+	@Column({ type: 'datetime', nullable: true, select: false })
+	failureReportedAt: Date | null;
+
 	@ManyToOne(
 		() => Book,
 		(book) => book.covers,

@@ -225,6 +225,7 @@ describe('BooksKafkaConsumer', () => {
 			expect(cover2.url).toBe('books/uuid-2.webp');
 			expect(cover2.metadata).toEqual({ width: 300, height: 400 });
 			expect(cover2.scrapingStatus).toBe(ScrapingStatus.READY);
+			expect(cover2.failureReportedAt).toBeNull();
 
 			// Check cover 1 which was received SECOND in results
 			expect(cover1.url).toBe('books/uuid-1.webp');
@@ -341,6 +342,33 @@ describe('BooksKafkaConsumer', () => {
 			expect(chapterEntityRepositoryMock.save).toHaveBeenCalledWith(
 				expect.objectContaining({
 					scrapingStatus: ScrapingStatus.READY,
+				}),
+			);
+		});
+
+		it('gives a scraped chapter its attempts back', async () => {
+			chapterEntityRepositoryMock.findOne.mockResolvedValue({
+				id: 'chapter-1',
+				retries: 5,
+				scrapingStatus: ScrapingStatus.PROCESS,
+				book: { id: 'book-1' },
+			});
+			pageEntityRepositoryMock.find.mockResolvedValue([]);
+
+			await consumer.handleChapterScrapingCompleted([
+				kafkaMessage({
+					chapterId: 'chapter-1',
+					images: ['processing/new-1.webp'],
+				}),
+			]);
+
+			// ChapterSubscriber refreshes the book only when it is in save().
+			expect(chapterEntityRepositoryMock.save).toHaveBeenCalledWith(
+				expect.objectContaining({
+					scrapingStatus: ScrapingStatus.READY,
+					retries: 0,
+					failureReportedAt: null,
+					book: { id: 'book-1' },
 				}),
 			);
 		});
