@@ -25,7 +25,7 @@ Gatuno API is the backend component of the Gatuno ecosystem, responsible for con
 ## Project Structure
 - `src/`: NestJS source code.
 - `test/`: Unit and E2E tests.
-- `database/`: Migration scripts and database configuration.
+- `database/`: Database configuration and the old SQL scripts, kept as history.
 - `monitoring/`: Configuration for the observability stack.
 - `scripts/`: Utility scripts for database maintenance, backups, and migrations.
 
@@ -116,6 +116,7 @@ Whenever writing new code or explicitly refactoring the behavior of classes and 
 * **Dependency Injection for Ports:** When injecting interfaces (Ports) in the Application layer, always use custom Injection Tokens (e.g., `@Inject('IUserRepository')`) since TypeScript interfaces do not exist at runtime.
 * **Testing Standards:** Follow the **AAA (Arrange, Act, Assert)** pattern for all test files. Tests must explicitly describe the business rules being validated. Utilize proper mocking frameworks (Jest/Vitest) as configured in the project.
 * **Commit Messages:** Always suggest or generate Git commits following the **Conventional Commits** specification (`feat:`, `fix:`, `refactor:`, etc.) to comply with the project's Lefthook validations.
+* **Schema Changes:** TypeORM `synchronize` is off. Every entity change needs a migration in `src/infrastructure/database/migrations/`, created with `npm run migration:generate` (see `scripts/database/README.md`). Fixes to stored data that need application code are data migrations (`src/infrastructure/data-migrations/`).
 
 ---
 
