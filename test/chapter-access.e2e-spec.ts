@@ -170,6 +170,18 @@ describe('Access to chapters of a restricted book (e2e)', () => {
 		expect(served.data.chapter.id).toBe(restrictedBook.chapterId);
 	});
 
+	it('refuses its offline sync, and syncs it to a user who was granted the book', async () => {
+		const path = `/books/${restrictedBook.id}/offline-sync`;
+
+		await get(path, reader.token).expect(403);
+		const response = await get(path, granted.token);
+
+		expect(response.status).toBe(200);
+		expect(response.body.map(({ id }: { id: string }) => id)).toEqual([
+			restrictedBook.chapterId,
+		]);
+	});
+
 	it('refuses to download it, whole or by chapter', async () => {
 		const chapter = `/chapters/${restrictedBook.chapterId}/download`;
 		const book = `/books/${restrictedBook.id}/download`;

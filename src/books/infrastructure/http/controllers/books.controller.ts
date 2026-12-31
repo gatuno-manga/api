@@ -37,7 +37,7 @@ import {
 
 @ApiTags('Books')
 @Controller('books')
-@UseGuards(PermissionsGuard)
+@UseGuards(OptionalAuthGuard, PermissionsGuard)
 export class BooksController {
 	constructor(private readonly booksService: BooksService) {}
 
@@ -47,7 +47,6 @@ export class BooksController {
 	@UseInterceptors(BookListProgressInterceptor, UserAwareCacheInterceptor)
 	@CacheTTL(180_000)
 	@ApiDocsGetAllBooks()
-	@UseGuards(OptionalAuthGuard)
 	getAllBooks(
 		@Query() pageOptions: BookPageOptionsDto,
 		@Query('lang') queryLang?: string,
@@ -68,7 +67,6 @@ export class BooksController {
 	@UseInterceptors(UserAwareCacheInterceptor)
 	@CacheTTL(60)
 	@ApiDocsGetRandomBook()
-	@UseGuards(OptionalAuthGuard)
 	getRandomBook(
 		@Query() options: BookPageOptionsDto,
 		@Query('lang') queryLang?: string,
@@ -105,7 +103,6 @@ export class BooksController {
 	@UseInterceptors(UserAwareCacheInterceptor)
 	@CacheTTL(1800)
 	@ApiDocsGetBook()
-	@UseGuards(OptionalAuthGuard)
 	getBook(
 		@Param('idBook') id: string,
 		@Query('lang') queryLang?: string,
@@ -127,7 +124,6 @@ export class BooksController {
 	@UseInterceptors(UserAwareCacheInterceptor)
 	@CacheTTL(600)
 	@ApiDocsGetBookChapters()
-	@UseGuards(OptionalAuthGuard)
 	getBookChapters(
 		@Param('idBook') id: string,
 		@Query() options: BookChaptersCursorOptionsDto,
@@ -147,7 +143,6 @@ export class BooksController {
 	@UseInterceptors(UserAwareCacheInterceptor)
 	@CacheTTL(300)
 	@ApiDocsGetOfflineSync()
-	@UseGuards(OptionalAuthGuard)
 	getOfflineSync(
 		@Param('idBook') idBook: string,
 		@Query() query: OfflineSyncQueryDto,
@@ -167,7 +162,6 @@ export class BooksController {
 	@UseInterceptors(UserAwareCacheInterceptor)
 	@CacheTTL(3600)
 	@ApiDocsGetBookCovers()
-	@UseGuards(OptionalAuthGuard)
 	getBookCovers(
 		@Param('idBook') id: string,
 		@CurrentUser() user?: CurrentUserDto,
@@ -185,7 +179,6 @@ export class BooksController {
 	@UseInterceptors(UserAwareCacheInterceptor)
 	@CacheTTL(600)
 	@ApiDocsGetBookRelationships()
-	@UseGuards(OptionalAuthGuard)
 	getBookRelationships(
 		@Param('idBook') id: string,
 		@Query() query: BookRelationshipsQueryDto,
@@ -205,7 +198,6 @@ export class BooksController {
 	@UseInterceptors(UserAwareCacheInterceptor)
 	@CacheTTL(1800)
 	@ApiDocsGetBookInfos()
-	@UseGuards(OptionalAuthGuard)
 	getBookInfos(
 		@Param('idBook') id: string,
 		@Query('lang') queryLang?: string,

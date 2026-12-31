@@ -7,6 +7,9 @@ import { BookRelationship } from 'src/books/infrastructure/database/entities/boo
 import { Book } from 'src/books/infrastructure/database/entities/book.entity';
 import { SensitiveContent } from 'src/books/infrastructure/database/entities/sensitive-content.entity';
 import { AppConfigService } from 'src/infrastructure/app-config/app-config.service';
+import { RolesEnum } from 'src/users/domain/enums/roles.enum';
+import { Role } from 'src/users/infrastructure/database/entities/role.entity';
+import { User } from 'src/users/infrastructure/database/entities/user.entity';
 import request from 'supertest';
 import { DataSource } from 'typeorm';
 import { v7 as uuidv7 } from 'uuid';
@@ -21,6 +24,7 @@ describe('Sensitive Content Filters (e2e)', () => {
 	let safeBookId: string;
 	let adultBookId: string;
 	let adultContentId: string;
+	const userId = uuidv7();
 
 	function createTestToken(maxWeight: number): string {
 		const jwtService = app.get(JwtService);
@@ -28,7 +32,7 @@ describe('Sensitive Content Filters (e2e)', () => {
 
 		return jwtService.sign(
 			{
-				sub: uuidv7(),
+				sub: userId,
 				email: 'test-user@gatuno.local',
 				roles: ['user'],
 				maxWeightSensitiveContent: maxWeight,
@@ -45,6 +49,17 @@ describe('Sensitive Content Filters (e2e)', () => {
 	beforeAll(async () => {
 		app = await createE2EApp();
 		dataSource = app.get(DataSource);
+
+		// The permissions of a user come from their roles in the database.
+		const role = await dataSource
+			.getRepository(Role)
+			.findOneByOrFail({ name: RolesEnum.USER });
+		await dataSource.getRepository(User).save({
+			id: userId,
+			userName: `e2e-sensitive-${userId}`,
+			email: `e2e-sensitive-${userId}@example.com`,
+			roles: [role],
+		});
 
 		const scRepo = dataSource.getRepository(SensitiveContent);
 		const bookRepo = dataSource.getRepository(Book);
@@ -100,6 +115,7 @@ describe('Sensitive Content Filters (e2e)', () => {
 		await relRepo.delete({ sourceBookId: safeBookId });
 		await bookRepo.delete([safeBookId, adultBookId]);
 		await scRepo.delete(adultContentId);
+		await dataSource.getRepository(User).delete(userId);
 
 		await app.close();
 	});
