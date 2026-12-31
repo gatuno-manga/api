@@ -76,16 +76,11 @@ export class ChapterService {
 			);
 		}
 
-		const readableIds = await this.findReadableChapterIds(
-			[idChapter],
+		await this.ensureUserCanReadChapter(
+			idChapter,
 			maxWeightSensitiveContent,
 			userId,
 		);
-		if (readableIds.length === 0) {
-			throw new ForbiddenException(
-				`Chapter with id ${idChapter} is blocked by access policy`,
-			);
-		}
 
 		const previousChapter = await this.chapterRepository
 			.createQueryBuilder('chapter')
@@ -397,6 +392,23 @@ export class ChapterService {
 		if (chapters.length === 0) return [];
 
 		return this.mapChaptersForSync(chapters);
+	}
+
+	async ensureUserCanReadChapter(
+		idChapter: string,
+		maxWeightSensitiveContent = 0,
+		userId?: string,
+	): Promise<void> {
+		const readableIds = await this.findReadableChapterIds(
+			[idChapter],
+			maxWeightSensitiveContent,
+			userId,
+		);
+		if (readableIds.length === 0) {
+			throw new ForbiddenException(
+				`Chapter with id ${idChapter} is blocked by access policy`,
+			);
+		}
 	}
 
 	/** The chapters of `ids` whose book the reader may access. */
