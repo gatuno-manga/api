@@ -18,6 +18,8 @@ export interface IBookRepository {
 	findByIdWithDetails(id: string, comment?: string): Promise<Book | null>;
 	save(book: Book): Promise<Book>;
 	update(id: string, data: Partial<Book>): Promise<void>;
+	/** Moves only the date of the last update, which the book list is ordered by. */
+	touch(id: string): Promise<void>;
 	delete(id: string): Promise<void>;
 	softDelete(id: string): Promise<void>;
 	exists(id: string): Promise<boolean>;

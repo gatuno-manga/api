@@ -125,6 +125,11 @@ export class TypeOrmBookRepositoryAdapter implements IBookRepository {
 		return saved as unknown as DomainBook;
 	}
 
+	async touch(id: string): Promise<void> {
+		// TypeORM adds the `UpdateDateColumn` to every update.
+		await this.repository.update(id, {});
+	}
+
 	async update(id: string, data: Partial<DomainBook>): Promise<void> {
 		const updateData = data as unknown as DeepPartial<InfrastructureBook>;
 

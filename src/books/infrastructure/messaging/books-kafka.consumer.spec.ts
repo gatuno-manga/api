@@ -43,7 +43,7 @@ describe('BooksKafkaConsumer', () => {
 	let eventEmitterMock: { emit: jest.Mock };
 	let bookCreationServiceMock: { createBook: jest.Mock };
 	let scanGroupServiceMock: { creditChapters: jest.Mock };
-	let chapterRepositoryMock: Record<'findById' | 'update', jest.Mock>;
+	let chapterRepositoryMock: Record<'updateLocked', jest.Mock>;
 	let commentRepositoryMock: Record<'findById' | 'update', jest.Mock>;
 
 	const kafkaMessage = (payload: unknown) =>
@@ -83,7 +83,7 @@ describe('BooksKafkaConsumer', () => {
 				.mockResolvedValue({ id: 'book-1', title: 'One Piece' }),
 		};
 		scanGroupServiceMock = { creditChapters: jest.fn() };
-		chapterRepositoryMock = { findById: jest.fn(), update: jest.fn() };
+		chapterRepositoryMock = { updateLocked: jest.fn() };
 		commentRepositoryMock = { findById: jest.fn(), update: jest.fn() };
 
 		const module: TestingModule = await Test.createTestingModule({
@@ -578,8 +578,23 @@ describe('BooksKafkaConsumer', () => {
 				urlMap,
 			});
 
+		let mirroredText: { content: string } | null | undefined;
+
+		const useChapter = (chapter: {
+			content: string;
+			contentFormat?: ContentFormat;
+		}) => {
+			mirroredText = undefined;
+			chapterRepositoryMock.updateLocked.mockImplementation(
+				async (_id, change) => {
+					mirroredText = change(chapter);
+					return mirroredText && { ...chapter, ...mirroredText };
+				},
+			);
+		};
+
 		it('points the image to its final file, since the one in processing/ is deleted', async () => {
-			chapterRepositoryMock.findById.mockResolvedValue({
+			useChapter({
 				content: '<img src="https://cdn.test/a.png">',
 			});
 
@@ -589,13 +604,30 @@ describe('BooksKafkaConsumer', () => {
 				}),
 			]);
 
-			expect(chapterRepositoryMock.update).toHaveBeenCalledWith(
-				'text-1',
-				{
-					content:
-						'<img src="https://files.gatuno.test/books/ab/uuid.webp">',
-				},
-			);
+			expect(mirroredText).toEqual({
+				content:
+					'<img src="https://files.gatuno.test/books/ab/uuid.webp">',
+			});
+		});
+
+		// Replaced as Markdown, the quote in the address would close the
+		// attribute of the image and turn its title into an event handler.
+		it('keeps sanitized the HTML of a chapter that was Markdown when the images were requested', async () => {
+			const address = 'https://cdn.test/x" title=';
+			useChapter({
+				content:
+					'<img src="https://cdn.test/x" title=" onload=run() " />',
+				contentFormat: ContentFormat.HTML,
+			});
+
+			await consumer.handleTextMirroringCompleted([
+				mirrored(
+					{ [address]: 'processing/ab/uuid.jpg' },
+					ContentFormat.MARKDOWN,
+				),
+			]);
+
+			expect(mirroredText).toBeNull();
 		});
 
 		it('updates the comment, not a chapter, when the text is a comment', async () => {
@@ -618,11 +650,11 @@ describe('BooksKafkaConsumer', () => {
 						'![a](https://files.gatuno.test/books/ab/uuid.webp)',
 				},
 			);
-			expect(chapterRepositoryMock.update).not.toHaveBeenCalled();
+			expect(chapterRepositoryMock.updateLocked).not.toHaveBeenCalled();
 		});
 
 		it('does not corrupt a URL that starts with another one, mirrored or not', async () => {
-			chapterRepositoryMock.findById.mockResolvedValue({
+			useChapter({
 				content:
 					'![](https://cdn.test/1) ![](https://cdn.test/10) ![](https://cdn.test/1?w=2)',
 			});
@@ -637,13 +669,10 @@ describe('BooksKafkaConsumer', () => {
 				),
 			]);
 
-			expect(chapterRepositoryMock.update).toHaveBeenCalledWith(
-				'text-1',
-				{
-					content:
-						'![](https://files.gatuno.test/books/aa/one.webp) ![](https://files.gatuno.test/books/bb/ten.webp) ![](https://cdn.test/1?w=2)',
-				},
-			);
+			expect(mirroredText).toEqual({
+				content:
+					'![](https://files.gatuno.test/books/aa/one.webp) ![](https://files.gatuno.test/books/bb/ten.webp) ![](https://cdn.test/1?w=2)',
+			});
 		});
 
 		it.each([
@@ -698,7 +727,7 @@ describe('BooksKafkaConsumer', () => {
 				'<img src="https://cdn.test/failed.jpg" srcset="https://cdn.test/failed-2x.jpg 2x"><img src="https://files.gatuno.test/books/ab/uuid.webp">',
 			],
 		])('rewrites %s', async (_case, content, expected) => {
-			chapterRepositoryMock.findById.mockResolvedValue({ content });
+			useChapter({ content });
 
 			await consumer.handleTextMirroringCompleted([
 				mirrored({
@@ -707,20 +736,17 @@ describe('BooksKafkaConsumer', () => {
 				}),
 			]);
 
-			expect(chapterRepositoryMock.update).toHaveBeenCalledWith(
-				'text-1',
-				{ content: expected },
-			);
+			expect(mirroredText).toEqual({ content: expected });
 		});
 
 		it('leaves the text alone when no image was mirrored', async () => {
-			chapterRepositoryMock.findById.mockResolvedValue({
+			useChapter({
 				content: '<img src="https://cdn.test/a.png">',
 			});
 
 			await consumer.handleTextMirroringCompleted([mirrored({})]);
 
-			expect(chapterRepositoryMock.update).not.toHaveBeenCalled();
+			expect(mirroredText).toBeNull();
 		});
 	});
 

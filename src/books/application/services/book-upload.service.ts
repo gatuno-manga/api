@@ -16,6 +16,7 @@ import {
 	IPageRepository,
 	I_PAGE_REPOSITORY,
 } from '@books/application/ports/page-repository.interface';
+import { ChapterTextSanitizerService } from '@books/application/services/chapter-text-sanitizer.service';
 import {
 	FORMAT_TO_EXTENSION,
 	MIMETYPE_TO_FORMAT,
@@ -79,6 +80,7 @@ export class BookUploadService {
 		private readonly uploadSize: Histogram,
 		@InjectMetric('file_upload_duration_seconds')
 		private readonly uploadDuration: Histogram,
+		private readonly textSanitizer: ChapterTextSanitizerService,
 	) {
 		this.logger.setContext('BookUploadService');
 	}
@@ -786,6 +788,8 @@ export class BookUploadService {
 			);
 		}
 
+		const content = this.textSanitizer.sanitize(dto.content, dto.format);
+
 		try {
 			// Deleta documento anterior se existir (mudando de DOCUMENT para TEXT)
 			if (chapter.documentPath) {
@@ -802,17 +806,27 @@ export class BookUploadService {
 				}
 			}
 
-			// Atualiza o capítulo com conteúdo textual
-			chapter.contentType = ContentType.TEXT;
-			chapter.content = dto.content;
-			chapter.contentFormat = dto.format;
-			chapter.scrapingStatus = null; // Texto não precisa de scraping
+			const changes = {
+				contentType: ContentType.TEXT,
+				content,
+				contentFormat: dto.format,
+				scrapingStatus: null, // Texto não precisa de scraping
+				documentPath: null,
+				documentFormat: null,
+			};
+			// `save` omite as colunas que uma réplica atrasada mostra iguais, e o
+			// texto poderia ficar com o formato de outra edição.
+			const savedChapter = await this.chapterRepository.updateLocked(
+				chapterId,
+				() => changes,
+			);
+			if (!savedChapter) {
+				throw new NotFoundException(
+					`Chapter with id ${chapterId} not found`,
+				);
+			}
 
-			// Limpa campos não utilizados
-			chapter.documentPath = null;
-			chapter.documentFormat = null;
-
-			const savedChapter = await this.chapterRepository.save(chapter);
+			await this.bookRepository.touch(chapter.book.id);
 
 			// Atualiza formatos disponíveis no livro
 			const exportFormat = this.contentFormatToExportFormat(dto.format);

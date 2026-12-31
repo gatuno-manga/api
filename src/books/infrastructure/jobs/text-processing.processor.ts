@@ -57,9 +57,13 @@ export class TextProcessingProcessor
 			let entity: Chapter | ChapterComment | null = null;
 
 			if (source === 'CHAPTER') {
-				entity = await this.chapterRepository.findOne({
+				// Uma réplica atrasada mostraria o texto antigo, sem as imagens
+				// novas. Com relações, `findOne` faz antes uma consulta sem o
+				// comentário, que iria para a réplica.
+				[entity = null] = await this.chapterRepository.find({
 					where: { id: entityId },
 					relations: ['book'],
+					comment: 'force_master',
 				});
 				content = (entity as Chapter)?.content || '';
 			} else if (source === 'COMMENT') {
