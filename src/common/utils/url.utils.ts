@@ -37,13 +37,16 @@ export function normalizeUrls(urls: string[]): string[] {
 }
 
 /**
- * Troca uma URL dentro de um texto HTML ou Markdown, sem tocar em outra URL
- * mais longa que comece com ela (ex.: 'https://a.com/1' em 'https://a.com/10').
+ * Troca uma URL dentro de um Markdown ou CSS, sem tocar em outra URL que comece com ela
+ * (ex.: 'https://a.com/1' em 'https://a.com/10') ou que a contenha.
+ * `from` é a URL decodificada; no texto, o '&' pode estar escrito como entidade.
  */
 export function replaceUrl(text: string, from: string, to: string): string {
-	const escaped = from.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+	const escaped = from
+		.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+		.replace(/&/g, '&(?:amp;|#0*38;|#x0*26;)?');
 	return text.replace(
-		new RegExp(`${escaped}(?=[\\s"'<>)]|$)`, 'g'),
+		new RegExp(`(?<=[\\s"'<(]|\\]:|^)${escaped}(?=[\\s"'<>)]|$)`, 'g'),
 		() => to,
 	);
 }

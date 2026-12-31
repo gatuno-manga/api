@@ -9,6 +9,7 @@ import { BookContentUpdateService } from '@books/application/services/book-conte
 import { BookCreationService } from '@books/application/services/book-creation.service';
 import { ScanGroupService } from '@books/application/services/scan-group.service';
 import { BookEvents } from '@books/domain/constants/events.constant';
+import { ContentFormat } from '@books/domain/enums/content-format.enum';
 import { ScrapingStatus } from '@books/domain/enums/scrapingStatus.enum';
 import { ChapterScrapingSharedService } from '@books/infrastructure/jobs/chapter-scraping.shared';
 import { MediaUrlService } from '@common/services/media-url.service';
@@ -564,11 +565,16 @@ describe('BooksKafkaConsumer', () => {
 	});
 
 	describe('handleTextMirroringCompleted', () => {
-		const mirrored = (urlMap: Record<string, string>, source = 'CHAPTER') =>
+		const mirrored = (
+			urlMap: Record<string, string>,
+			format = ContentFormat.HTML,
+			source = 'CHAPTER',
+		) =>
 			kafkaMessage({
 				jobId: 'job-1',
 				entityId: 'text-1',
 				source,
+				format,
 				urlMap,
 			});
 
@@ -600,6 +606,7 @@ describe('BooksKafkaConsumer', () => {
 			await consumer.handleTextMirroringCompleted([
 				mirrored(
 					{ 'https://cdn.test/a.png': 'processing/ab/uuid.jpg' },
+					ContentFormat.MARKDOWN,
 					'COMMENT',
 				),
 			]);
@@ -621,10 +628,13 @@ describe('BooksKafkaConsumer', () => {
 			});
 
 			await consumer.handleTextMirroringCompleted([
-				mirrored({
-					'https://cdn.test/1': 'processing/aa/one.jpg',
-					'https://cdn.test/10': 'processing/bb/ten.jpg',
-				}),
+				mirrored(
+					{
+						'https://cdn.test/1': 'processing/aa/one.jpg',
+						'https://cdn.test/10': 'processing/bb/ten.jpg',
+					},
+					ContentFormat.MARKDOWN,
+				),
 			]);
 
 			expect(chapterRepositoryMock.update).toHaveBeenCalledWith(
@@ -633,6 +643,73 @@ describe('BooksKafkaConsumer', () => {
 					content:
 						'![](https://files.gatuno.test/books/aa/one.webp) ![](https://files.gatuno.test/books/bb/ten.webp) ![](https://cdn.test/1?w=2)',
 				},
+			);
+		});
+
+		it.each([
+			[
+				'an encoded query, without touching the URL next to it',
+				'<img src="https://cdn.test/a.jpg?w=800&amp;ssl=1"><img src="https://cdn.test/a.jpg?w=800&amp;ssl=10">',
+				'<img src="https://files.gatuno.test/books/ab/uuid.webp"><img src="https://cdn.test/a.jpg?w=800&amp;ssl=10">',
+			],
+			[
+				'every srcset of the tag, which the browser would prefer to src',
+				`<img srcset="https://cdn.test/b.jpg 2x" SRC='https:&#x2F;&#x2F;cdn.test/a.jpg?w=800&AMP;ssl=1' data-srcset=https://cdn.test/c.jpg alt="a">`,
+				`<img  SRC="https://files.gatuno.test/books/ab/uuid.webp"  alt="a">`,
+			],
+			[
+				'the sources of its picture, but not of another one',
+				'<picture><source srcset="https://cdn.test/z.avif"><img src="https://cdn.test/z.jpg"></picture><picture><source srcset="https://cdn.test/a.avif" type="image/avif"><img src="https://cdn.test/a.jpg?w=800&amp;ssl=1"></picture><picture><source srcset="https://cdn.test/z.avif"><img src="https://cdn.test/z.jpg"></picture>',
+				'<picture><source srcset="https://cdn.test/z.avif"><img src="https://cdn.test/z.jpg"></picture><picture><source  type="image/avif"><img src="https://files.gatuno.test/books/ab/uuid.webp"></picture><picture><source srcset="https://cdn.test/z.avif"><img src="https://cdn.test/z.jpg"></picture>',
+			],
+			[
+				'the link to the image, but not a URL that has it in its query',
+				'<a href="https://cdn.test/a.jpg?w=800&amp;ssl=1"><img src="https://cdn.test/a.jpg?w=800&amp;ssl=1"></a><img src="https://proxy.test/?u=https://cdn.test/a.jpg?w=800&ssl=1">',
+				'<a href="https://files.gatuno.test/books/ab/uuid.webp"><img src="https://files.gatuno.test/books/ab/uuid.webp"></a><img src="https://proxy.test/?u=https://cdn.test/a.jpg?w=800&ssl=1">',
+			],
+			[
+				'the image used as a background, keeping the rest of the style',
+				`<div style='background:url("https://cdn.test/a.jpg?w=800&amp;ssl=1"), url(https://cdn.test/z.jpg?a=1&b=2)'></div><p style="color:red">A &amp; B</p>`,
+				'<div style="background:url(&quot;https://files.gatuno.test/books/ab/uuid.webp&quot;), url(https://cdn.test/z.jpg?a=1&amp;b=2)"></div><p style="color:red">A &amp; B</p>',
+			],
+			[
+				'the image used in the CSS of the chapter, whatever the function',
+				`<style>p > a{color:red}.x{background:URL(https://cdn.test/a.jpg?w=800&ssl=1)}</style>https://cdn.test/a.jpg?w=800&ssl=1<i style="background:image-set('https://cdn.test/a.jpg?w=800&ssl=1' 1x)"></i>`,
+				`<style>p > a{color:red}.x{background:URL(https://files.gatuno.test/books/ab/uuid.webp)}</style>https://cdn.test/a.jpg?w=800&ssl=1<i style="background:image-set('https://files.gatuno.test/books/ab/uuid.webp' 1x)"></i>`,
+			],
+			[
+				'an image after a self-closed style, keeping the entities of the text',
+				'<style/>1 &lt; 2<img src="https://cdn.test/a.jpg?w=800&amp;ssl=1">',
+				'<style/>1 &lt; 2<img src="https://files.gatuno.test/books/ab/uuid.webp">',
+			],
+			[
+				'an address with spaces around it, which the browser ignores',
+				'<img src=" https://cdn.test/a.jpg?w=800&amp;ssl=1 " srcset="https://cdn.test/b.jpg 2x">',
+				'<img src=" https://files.gatuno.test/books/ab/uuid.webp " >',
+			],
+			[
+				'an image after a picture whose mirroring failed',
+				'<picture><source srcset="https://cdn.test/z.avif"><img src="https://cdn.test/z.jpg"></picture><img src="https://cdn.test/a.jpg?w=800&amp;ssl=1">',
+				'<picture><source srcset="https://cdn.test/z.avif"><img src="https://cdn.test/z.jpg"></picture><img src="https://files.gatuno.test/books/ab/uuid.webp">',
+			],
+			[
+				'nothing of an image whose mirroring failed',
+				'<img src="https://cdn.test/failed.jpg" srcset="https://cdn.test/failed-2x.jpg 2x"><img src="https://cdn.test/a.jpg?w=800&amp;ssl=1">',
+				'<img src="https://cdn.test/failed.jpg" srcset="https://cdn.test/failed-2x.jpg 2x"><img src="https://files.gatuno.test/books/ab/uuid.webp">',
+			],
+		])('rewrites %s', async (_case, content, expected) => {
+			chapterRepositoryMock.findById.mockResolvedValue({ content });
+
+			await consumer.handleTextMirroringCompleted([
+				mirrored({
+					'https://cdn.test/a.jpg?w=800&ssl=1':
+						'processing/ab/uuid.jpg',
+				}),
+			]);
+
+			expect(chapterRepositoryMock.update).toHaveBeenCalledWith(
+				'text-1',
+				{ content: expected },
 			);
 		});
 
