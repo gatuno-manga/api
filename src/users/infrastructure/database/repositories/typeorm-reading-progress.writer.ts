@@ -1,5 +1,9 @@
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
+import {
+	IReadingProgressWriter,
+	WriteOutcome,
+} from '@users/application/ports/reading-progress-writer.interface';
 import { ReadingProgress } from '@users/infrastructure/database/entities/reading-progress.entity';
 import { SaveReadingProgressDto } from '@users/infrastructure/http/dto/reading-progress.dto';
 import { And, In, LessThan, MoreThanOrEqual, Repository } from 'typeorm';
@@ -15,25 +19,18 @@ const NEXT_STAMP =
 /** One value for every row of a statement, above all their previous stamps. */
 const SHARED_STAMP = 'GREATEST(CURRENT_TIMESTAMP(3), :floor)';
 
-export interface WriteOutcome {
-	status: 'accepted' | 'conflict';
-	row: ReadingProgress;
-	written: boolean;
-}
-
 type RowContent = Pick<
 	ReadingProgress,
 	'bookId' | 'pageIndex' | 'totalPages' | 'completed'
 >;
 
 @Injectable()
-export class ReadingProgressWriter {
+export class ReadingProgressWriter implements IReadingProgressWriter {
 	constructor(
 		@InjectRepository(ReadingProgress)
 		private readonly repository: Repository<ReadingProgress>,
 	) {}
 
-	/** Stores the pushed row if it is based on the stamp the stored row has. */
 	async accept(
 		userId: string,
 		pushed: SaveReadingProgressDto,
@@ -61,10 +58,6 @@ export class ReadingProgressWriter {
 		return this.replace(stored, base, content);
 	}
 
-	/**
-	 * Soft-deletes the live rows that match, all with one stamp, and returns
-	 * them.
-	 */
 	softDelete(
 		where: Pick<ReadingProgress, 'userId'> &
 			Partial<Pick<ReadingProgress, 'chapterId' | 'bookId'>>,

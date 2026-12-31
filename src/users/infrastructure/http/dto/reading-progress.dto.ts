@@ -9,9 +9,13 @@ import {
 	IsInt,
 	IsOptional,
 	IsUUID,
+	Max,
 	Min,
 	ValidateNested,
 } from 'class-validator';
+
+/** Largest value of a MySQL INT: above it the INSERT fails, and the whole push with it. */
+const MAX_PAGE_NUMBER = 2_147_483_647;
 
 export class SaveReadingProgressDto {
 	@IsUUID('all')
@@ -23,11 +27,13 @@ export class SaveReadingProgressDto {
 	@Type(() => Number)
 	@IsInt()
 	@Min(0)
+	@Max(MAX_PAGE_NUMBER)
 	pageIndex: number;
 
 	@Type(() => Number)
 	@IsInt()
 	@Min(0)
+	@Max(MAX_PAGE_NUMBER)
 	@IsOptional()
 	totalPages?: number;
 

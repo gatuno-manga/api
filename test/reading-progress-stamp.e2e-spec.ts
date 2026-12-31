@@ -18,8 +18,10 @@ describe('Reading progress stamp (e2e)', () => {
 	let token: string;
 	let userId: string;
 	const bookId = uuidv7();
-	const chapterIds = Array.from({ length: 4 }, () => uuidv7());
+	const chapterIds = Array.from({ length: 9 }, () => uuidv7());
 	const [growId, pullId, raceId, deleteId] = chapterIds;
+	const fitIds = chapterIds.slice(4, 7);
+	const hiddenIds = chapterIds.slice(7);
 	const deletedBookId = uuidv7();
 	const orphanId = uuidv7();
 
@@ -213,6 +215,52 @@ describe('Reading progress stamp (e2e)', () => {
 		expect(
 			all.body.data.map((row: { chapterId: string }) => row.chapterId),
 		).toContain(deleteId);
+	});
+
+	it('stores the rows around one whose page does not fit the column', async () => {
+		const [first, tooLarge, last] = fitIds;
+
+		const response = await auth(
+			request(server()).post('/api/sync/push'),
+		).send({
+			readingProgress: [
+				{ chapterId: first, bookId, pageIndex: 1 },
+				{ chapterId: tooLarge, bookId, pageIndex: 3_000_000_000 },
+				{ chapterId: last, bookId, pageIndex: 1 },
+			],
+		});
+
+		expect(response.status).toBe(201);
+		expect(
+			body(response).results.readingProgress.map(
+				(row: { status: string }) => row.status,
+			),
+		).toEqual(['accepted', 'rejected', 'accepted']);
+	});
+
+	it('gives back the server row of a chapter whose pushed row was rejected', async () => {
+		const [changedElsewhere, valid] = hiddenIds;
+		const { cursor } = await pull();
+		await push(changedElsewhere, 7);
+
+		const response = await auth(
+			request(server()).post('/api/users/me/reading-progress/sync'),
+		).send({
+			lastSyncAt: cursor,
+			progress: [
+				{ chapterId: changedElsewhere, bookId, pageIndex: -1 },
+				{ chapterId: valid, bookId, pageIndex: 1 },
+			],
+		});
+
+		const { synced, results } = body(response);
+		expect(results[0].status).toBe('rejected');
+		expect(synced).toContainEqual(
+			expect.objectContaining({
+				chapterId: changedElsewhere,
+				pageIndex: 7,
+			}),
+		);
 	});
 
 	it('rejects only the row of a deleted book, and 404s its single save', async () => {

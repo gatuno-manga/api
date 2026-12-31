@@ -13,6 +13,7 @@ import { AppConfigModule } from 'src/infrastructure/app-config/app-config.module
 import { EncryptionModule } from 'src/infrastructure/encryption/encryption.module';
 import { UserResourcesMapper } from './application/mappers/user-resources.mapper';
 import { I_CHAPTER_LOOKUP } from './application/ports/chapter-lookup.interface';
+import { I_READING_PROGRESS_WRITER } from './application/ports/reading-progress-writer.interface';
 import { I_SAVED_PAGES_REPOSITORY } from './application/ports/saved-pages-repository.interface';
 import { I_USER_IMAGE_REPOSITORY } from './application/ports/user-image-repository.interface';
 import { I_USER_PREFERENCES_REPOSITORY } from './application/ports/user-preferences-repository.interface';
@@ -118,7 +119,10 @@ import { RbacModule } from './rbac.module';
 			useClass: TypeOrmUserPreferencesRepositoryAdapter,
 		},
 		UserResourcesMapper,
-		ReadingProgressWriter,
+		{
+			provide: I_READING_PROGRESS_WRITER,
+			useClass: ReadingProgressWriter,
+		},
 		{ provide: I_CHAPTER_LOOKUP, useClass: TypeOrmChapterLookupAdapter },
 		UserResolver,
 		UserImageResolver,

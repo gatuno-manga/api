@@ -3,6 +3,7 @@ import { Test, type TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
 import { UserResourcesMapper } from '@users/application/mappers/user-resources.mapper';
 import { I_CHAPTER_LOOKUP } from '@users/application/ports/chapter-lookup.interface';
+import { I_READING_PROGRESS_WRITER } from '@users/application/ports/reading-progress-writer.interface';
 import {
 	ReadingProgressChapterNotFoundError,
 	ReadingProgressConflictError,
@@ -84,7 +85,10 @@ describe('ReadingProgressService', () => {
 		const module: TestingModule = await Test.createTestingModule({
 			providers: [
 				ReadingProgressService,
-				ReadingProgressWriter,
+				{
+					provide: I_READING_PROGRESS_WRITER,
+					useClass: ReadingProgressWriter,
+				},
 				UserResourcesMapper,
 				{ provide: MediaUrlService, useValue: {} },
 				{
@@ -271,6 +275,21 @@ describe('ReadingProgressService', () => {
 			expect(chapterLookup.findBookIds).toHaveBeenCalledTimes(1);
 		});
 
+		it.each(['pageIndex', 'totalPages'])(
+			'rejects alone a row whose %s does not fit the column',
+			async (field) => {
+				const results = await service.pushProgress(userId, [
+					pushed({ [field]: 2_147_483_648 }),
+					pushed({ [field]: 2_147_483_647 }),
+				]);
+
+				expect(results.map(({ status }) => status)).toEqual([
+					'rejected',
+					'accepted',
+				]);
+			},
+		);
+
 		it('rejects a chapter of another book', async () => {
 			const [result] = await service.pushProgress(userId, [
 				pushed({ bookId: '00000000-0000-4000-8000-0000000000b9' }),
@@ -356,6 +375,21 @@ describe('ReadingProgressService', () => {
 			jest.useRealTimers();
 
 			expect(result.lastSyncAt).toEqual(stamp);
+		});
+
+		// The cursor may move past the server row of a rejected one, so this
+		// answer is the only one that can still bring it.
+		it('leaves out only the chapters whose row was answered', async () => {
+			await service.syncProgress(userId, {
+				progress: [
+					pushed(),
+					pushed({ chapterId: otherChapterId, pageIndex: -1 }),
+				],
+				lastSyncAt,
+			});
+
+			const [options] = repository.find.mock.calls[0];
+			expect(options.where.chapterId.value).toEqual([chapterId]);
 		});
 
 		it('lists accepted rows as synced and conflicts with both sides', async () => {

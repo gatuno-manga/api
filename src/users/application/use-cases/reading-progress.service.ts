@@ -1,26 +1,23 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { InjectRepository } from '@nestjs/typeorm';
-import {
-	parseReadingProgressRow,
-	readChapterId,
-} from '@users/application/mappers/reading-progress-row.parser';
 import { UserResourcesMapper } from '@users/application/mappers/user-resources.mapper';
 import {
 	IChapterLookup,
 	I_CHAPTER_LOOKUP,
 } from '@users/application/ports/chapter-lookup.interface';
 import {
+	IReadingProgressWriter,
+	I_READING_PROGRESS_WRITER,
+	WriteOutcome,
+} from '@users/application/ports/reading-progress-writer.interface';
+import {
 	ReadingProgressChapterNotFoundError,
 	ReadingProgressConflictError,
 } from '@users/domain/errors/reading-progress.errors';
 import { readingProgressCursor } from '@users/domain/reading-progress-cursor';
 import { ReadingProgress } from '@users/infrastructure/database/entities/reading-progress.entity';
-import {
-	PRIMARY_READ,
-	ReadingProgressWriter,
-	WriteOutcome,
-} from '@users/infrastructure/database/repositories/typeorm-reading-progress.writer';
+import { PRIMARY_READ } from '@users/infrastructure/database/repositories/typeorm-reading-progress.writer';
 import {
 	BulkReadingProgressDto,
 	ReadingProgressResponseDto,
@@ -29,6 +26,10 @@ import {
 	SyncReadingProgressDto,
 	SyncResponseDto,
 } from '@users/infrastructure/http/dto/reading-progress.dto';
+import {
+	parseReadingProgressRow,
+	readChapterId,
+} from '@users/infrastructure/http/parsers/reading-progress-row.parser';
 import { In, MoreThanOrEqual, Not, Repository } from 'typeorm';
 
 @Injectable()
@@ -39,7 +40,8 @@ export class ReadingProgressService {
 		@InjectRepository(ReadingProgress)
 		private readonly progressRepository: Repository<ReadingProgress>,
 		private readonly eventEmitter: EventEmitter2,
-		private readonly progressWriter: ReadingProgressWriter,
+		@Inject(I_READING_PROGRESS_WRITER)
+		private readonly progressWriter: IReadingProgressWriter,
 		@Inject(I_CHAPTER_LOOKUP)
 		private readonly chapterLookup: IChapterLookup,
 		private readonly userResourcesMapper: UserResourcesMapper,
@@ -212,14 +214,16 @@ export class ReadingProgressService {
 		const since = dto.lastSyncAt ? new Date(dto.lastSyncAt) : undefined;
 		const results = await this.pushProgress(userId, dto.progress);
 
-		const sentChapterIds = results.flatMap((result) =>
-			result.chapterId ? [result.chapterId] : [],
+		// A rejected row is answered without the server row, and the cursor may
+		// move past it: left out here, the client would never get it.
+		const answeredChapterIds = results.flatMap((result) =>
+			result.progress ? [result.progress.chapterId] : [],
 		);
 		const remoteOnly = await this.progressRepository.find({
 			where: {
 				userId,
-				...(sentChapterIds.length > 0
-					? { chapterId: Not(In(sentChapterIds)) }
+				...(answeredChapterIds.length > 0
+					? { chapterId: Not(In(answeredChapterIds)) }
 					: {}),
 				...(since ? { updatedAt: MoreThanOrEqual(since) } : {}),
 			},
