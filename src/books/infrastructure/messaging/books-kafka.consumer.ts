@@ -30,7 +30,10 @@ import { DEFAULT_LANGUAGE_CODE } from '@books/domain/constants/chapter.constants
 import { Book } from '@books/domain/entities/book';
 import { Cover } from '@books/domain/entities/cover';
 import { ScrapingStatus } from '@books/domain/enums/scrapingStatus.enum';
-import { ChapterScrapingSharedService } from '@books/infrastructure/jobs/chapter-scraping.shared';
+import {
+	ChapterScrapingSharedService,
+	pendingChapterRequestKey,
+} from '@books/infrastructure/jobs/chapter-scraping.shared';
 import { StorageBucket } from '@common/enum/storage-bucket.enum';
 import { MediaUrlService } from '@common/services/media-url.service';
 import { toProcessedImagePath } from '@common/utils/image.utils';
@@ -415,7 +418,7 @@ export class BooksKafkaConsumer {
 			} finally {
 				await this.redisService
 					.getClient()
-					.del(`lock:scraping:chapter:${chapterId}`);
+					.del(pendingChapterRequestKey(chapterId));
 			}
 		}
 	}
@@ -654,7 +657,7 @@ export class BooksKafkaConsumer {
 			} finally {
 				await this.redisService
 					.getClient()
-					.del(`lock:scraping:chapter:${chapterId}`);
+					.del(pendingChapterRequestKey(chapterId));
 			}
 		}
 	}

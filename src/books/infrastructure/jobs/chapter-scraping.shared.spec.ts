@@ -8,6 +8,7 @@ import { Test } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
 import { RedisService } from '@src/infrastructure/redis/redis.service';
 import { WebsiteService } from '@src/websites/application/services/website.service';
+import { of, throwError } from 'rxjs';
 import { ChapterScrapingSharedService } from './chapter-scraping.shared';
 
 describe('ChapterScrapingSharedService.finalizeChapterScraping', () => {
@@ -111,6 +112,7 @@ describe('ChapterScrapingSharedService.requestScrapingViaGo', () => {
 	const scraperClient = { emit: jest.fn() };
 	const websiteService = { getByUrl: jest.fn() };
 	const eventEmitter = { emit: jest.fn() };
+	const redisClient = { set: jest.fn(), del: jest.fn() };
 	let service: ChapterScrapingSharedService;
 
 	const chapterInProcess = (originalUrl: string | null) =>
@@ -138,7 +140,7 @@ describe('ChapterScrapingSharedService.requestScrapingViaGo', () => {
 				{ provide: WebsiteService, useValue: websiteService },
 				{
 					provide: RedisService,
-					useValue: { getClient: () => ({ del: jest.fn() }) },
+					useValue: { getClient: () => redisClient },
 				},
 				{ provide: EventEmitter2, useValue: eventEmitter },
 			],
@@ -187,6 +189,7 @@ describe('ChapterScrapingSharedService.requestScrapingViaGo', () => {
 			id: 'website-1',
 			isActive: true,
 		});
+		scraperClient.emit.mockReturnValue(of([]));
 		const chapter = chapterInProcess('https://a.test/1');
 
 		await expect(service.requestScrapingViaGo(chapter)).resolves.toBe(true);
@@ -196,5 +199,31 @@ describe('ChapterScrapingSharedService.requestScrapingViaGo', () => {
 			expect.objectContaining({ chapterId: 'chapter-1' }),
 		);
 		expect(chapterRepository.update).not.toHaveBeenCalled();
+		expect(redisClient.set).toHaveBeenCalledWith(
+			'lock:scraping:chapter:chapter-1',
+			expect.any(String),
+			'EX',
+			7 * 24 * 60 * 60,
+		);
+	});
+
+	it('fails the chapter at once, without a pending request, when Kafka refuses it', async () => {
+		websiteService.getByUrl.mockResolvedValue({
+			id: 'website-1',
+			isActive: true,
+		});
+		scraperClient.emit.mockReturnValue(
+			throwError(() => new Error('broker down')),
+		);
+
+		await expect(
+			service.requestScrapingViaGo(chapterInProcess('https://a.test/1')),
+		).resolves.toBe(false);
+
+		expect(redisClient.set).not.toHaveBeenCalled();
+		expect(chapterRepository.update).toHaveBeenCalledWith(
+			expect.objectContaining({ id: 'chapter-1' }),
+			{ scrapingStatus: ScrapingStatus.ERROR },
+		);
 	});
 });

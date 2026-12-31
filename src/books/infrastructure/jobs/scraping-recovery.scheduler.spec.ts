@@ -11,6 +11,7 @@ import { Test } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
 import { RedisService } from '@src/infrastructure/redis/redis.service';
 import { WebsiteService } from '@src/websites/application/services/website.service';
+import { of } from 'rxjs';
 import { AppConfigService } from 'src/infrastructure/app-config/app-config.service';
 import { DataSource, FindOperator } from 'typeorm';
 import { BookUpdateJobService } from './book-update.service';
@@ -80,6 +81,7 @@ class InMemoryRepository {
 describe('ScrapingRecoveryScheduler', () => {
 	const chapters = new InMemoryRepository();
 	const covers = new InMemoryRepository();
+	const pendingRequests = new Map<string, string>();
 	const eventEmitter = { emit: jest.fn() };
 	const scraperClient = { emit: jest.fn() };
 	const coverImageService = { addCoverToQueueById: jest.fn() };
@@ -111,6 +113,8 @@ describe('ScrapingRecoveryScheduler', () => {
 		}
 		chapters.rows = [];
 		covers.rows = [];
+		pendingRequests.clear();
+		scraperClient.emit.mockReturnValue(of([]));
 
 		const booksWithoutCovers = {
 			leftJoin: () => booksWithoutCovers,
@@ -160,7 +164,19 @@ describe('ScrapingRecoveryScheduler', () => {
 						getByUrl: async () => ({ id: 'w-1', isActive: true }),
 					},
 				},
-				{ provide: RedisService, useValue: {} },
+				{
+					provide: RedisService,
+					useValue: {
+						getClient: () => ({
+							set: async (key: string, value: string) =>
+								pendingRequests.set(key, value),
+							mget: async (keys: string[]) =>
+								keys.map(
+									(key) => pendingRequests.get(key) ?? null,
+								),
+						}),
+					},
+				},
 				{ provide: EventEmitter2, useValue: eventEmitter },
 				{
 					provide: AppConfigService,
@@ -202,10 +218,36 @@ describe('ScrapingRecoveryScheduler', () => {
 		});
 	});
 
-	it('asks again for a chapter that got no answer until the stuck threshold', async () => {
+	// The scraper handles one chapter at a time: the last ones of a big book wait
+	// for hours, and asking again would only spend their attempts.
+	it.each([1, 5])(
+		'leaves a chapter on attempt %i alone while its request waits for the scraper',
+		async (retries) => {
+			chapters.rows = [
+				{
+					...failedRow('chapter-1', retries),
+					scrapingStatus: ScrapingStatus.PROCESS,
+					updatedAt: new Date(NOW.getTime() - 61 * MINUTE),
+				},
+			];
+			pendingRequests.set('lock:scraping:chapter:chapter-1', 'job-1');
+
+			await scheduler.handleRecovery();
+
+			expect(scraperClient.emit).not.toHaveBeenCalled();
+			expect(permanentFailures()).toEqual([]);
+			expect(chapters.rows[0]).toMatchObject({
+				scrapingStatus: ScrapingStatus.PROCESS,
+				retries,
+			});
+		},
+	);
+
+	it('asks again for a chapter whose request was lost', async () => {
 		chapters.rows = [failedRow('chapter-1', 1)];
 
 		await scheduler.handleRecovery();
+		pendingRequests.clear();
 		jest.advanceTimersByTime(61 * MINUTE);
 		await scheduler.handleRecovery();
 
