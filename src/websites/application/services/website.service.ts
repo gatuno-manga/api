@@ -1,4 +1,7 @@
+import { toWebsiteHost } from '@common/utils/url.utils';
 import {
+	BadGatewayException,
+	GatewayTimeoutException,
 	Inject,
 	Injectable,
 	Logger,
@@ -7,6 +10,10 @@ import {
 } from '@nestjs/common';
 import { ClientKafka } from '@nestjs/microservices';
 import { RegisterWebSiteDto } from '@websites/application/dto/register-website.dto';
+import {
+	ScriptTestContext,
+	TestScriptDto,
+} from '@websites/application/dto/test-script.dto';
 import { UpdateWebsiteDto } from '@websites/application/dto/update-website.dto';
 import {
 	IWebsiteCache,
@@ -18,7 +25,18 @@ import {
 } from '@websites/application/ports/website-repository.interface';
 import { minifyScrapingScript } from '@websites/application/utils/script-minifier.util';
 import { Website } from '@websites/domain/entities/website';
-import { lastValueFrom } from 'rxjs';
+import { TimeoutError, lastValueFrom, timeout } from 'rxjs';
+
+const SCRIPT_TEST_TOPIC = 'scraping.test';
+
+/**
+ * Pior caso de um teste no scraper: 90s de FlareSolverr, 60s de navegação e as
+ * esperas fixas da página. O restante cobre a espera por outro teste na fila.
+ */
+const SCRIPT_TEST_TIMEOUT_MS = 180_000;
+
+const CHAPTER_LIST_ERROR =
+	'Capítulos são obrigatórios: uma lista (array), ou um objeto com uma lista por idioma';
 
 @Injectable()
 export class WebsiteService implements OnApplicationBootstrap {
@@ -28,9 +46,11 @@ export class WebsiteService implements OnApplicationBootstrap {
 		private readonly websiteRepository: IWebsiteRepository,
 		@Inject(I_WEBSITE_CACHE)
 		private readonly websiteCache: IWebsiteCache,
-		@Inject('SCRAPER_SERVICE')
-		private readonly scraperClient: ClientKafka,
-	) {}
+		@Inject('SCRIPT_TEST_CLIENT')
+		private readonly scriptTestClient: ClientKafka,
+	) {
+		this.scriptTestClient.subscribeToResponseOf(SCRIPT_TEST_TOPIC);
+	}
 
 	async onApplicationBootstrap(): Promise<void> {
 		this.logger.log('Sincronizando websites com o cache do Redis...');
@@ -50,32 +70,40 @@ export class WebsiteService implements OnApplicationBootstrap {
 		}
 	}
 
-	async testScript(
-		targetUrl: string,
-		script: string,
-		context?: 'NEW_BOOK' | 'UPDATE_BOOK' | 'PAGES',
-		useFlareSolverr = false,
-	): Promise<unknown> {
-		const payload = {
-			targetUrl,
-			script,
-			useFlareSolverr,
-		};
+	async testScript(dto: TestScriptDto): Promise<unknown> {
+		const result = await this.requestScriptTest(dto);
 
-		const result = await lastValueFrom<Record<string, unknown>>(
-			this.scraperClient.send('scraping.test', payload),
-		);
-
-		if (context) {
-			return this.validateScriptResult(result, context);
+		if (dto.context) {
+			return this.validateScriptResult(result, dto.context);
 		}
 
 		return { isValid: true, result };
 	}
 
+	private async requestScriptTest(
+		payload: TestScriptDto,
+	): Promise<Record<string, unknown>> {
+		try {
+			return await lastValueFrom(
+				this.scriptTestClient
+					.send<Record<string, unknown>>(SCRIPT_TEST_TOPIC, payload)
+					.pipe(timeout(SCRIPT_TEST_TIMEOUT_MS)),
+			);
+		} catch (error) {
+			if (error instanceof TimeoutError) {
+				throw new GatewayTimeoutException(
+					`Scraper did not answer the script test within ${SCRIPT_TEST_TIMEOUT_MS / 1000}s`,
+				);
+			}
+			throw new BadGatewayException(
+				`Script test failed: ${error instanceof Error ? error.message : String(error)}`,
+			);
+		}
+	}
+
 	private validateScriptResult(
 		result: Record<string, unknown> | unknown[],
-		context: 'NEW_BOOK' | 'UPDATE_BOOK' | 'PAGES',
+		context: ScriptTestContext,
 	) {
 		const errors: string[] = [];
 
@@ -91,14 +119,14 @@ export class WebsiteService implements OnApplicationBootstrap {
 			const data = result as Record<string, unknown>;
 			if (!data.title || typeof data.title !== 'string')
 				errors.push('Título (string) é obrigatório');
-			if (!Array.isArray(data.chapters))
-				errors.push('Lista de capítulos (array) é obrigatória');
+			if (!this.isChapterList(data.chapters))
+				errors.push(CHAPTER_LIST_ERROR);
 			if (!Array.isArray(data.covers))
 				errors.push('Lista de capas (array) é obrigatória');
 		} else if (context === 'UPDATE_BOOK') {
 			const data = result as Record<string, unknown>;
-			if (!Array.isArray(data.chapters))
-				errors.push('Lista de capítulos (array) é obrigatória');
+			if (!this.isChapterList(data.chapters))
+				errors.push(CHAPTER_LIST_ERROR);
 		} else if (context === 'PAGES') {
 			if (!Array.isArray(result))
 				errors.push('O script de páginas deve retornar um array');
@@ -109,6 +137,13 @@ export class WebsiteService implements OnApplicationBootstrap {
 			errors,
 			result,
 		};
+	}
+
+	/** Chapters come as a list, or as one list per language code. */
+	private isChapterList(chapters: unknown): boolean {
+		if (Array.isArray(chapters)) return true;
+		if (!chapters || typeof chapters !== 'object') return false;
+		return Object.values(chapters).every(Array.isArray);
 	}
 
 	async registerWebsite(dto: RegisterWebSiteDto): Promise<Website> {
@@ -132,8 +167,12 @@ export class WebsiteService implements OnApplicationBootstrap {
 		return website;
 	}
 
-	async getByUrl(url: string): Promise<Website | null> {
-		return this.websiteRepository.findByUrl(url);
+	/** Finds the website of a host; falls back to the host without `www.`. */
+	async getByUrl(host: string): Promise<Website | null> {
+		const website = await this.websiteRepository.findByUrl(host);
+		const bareHost = toWebsiteHost(host);
+		if (website || bareHost === host) return website;
+		return this.websiteRepository.findByUrl(bareHost);
 	}
 
 	async update(id: string, dto: UpdateWebsiteDto): Promise<Website> {
@@ -168,6 +207,11 @@ export class WebsiteService implements OnApplicationBootstrap {
 		if (dto.newBookExtractScript) {
 			dto.newBookExtractScript = minifyScrapingScript(
 				dto.newBookExtractScript,
+			);
+		}
+		if (dto.chapterExtractScript) {
+			dto.chapterExtractScript = minifyScrapingScript(
+				dto.chapterExtractScript,
 			);
 		}
 	}

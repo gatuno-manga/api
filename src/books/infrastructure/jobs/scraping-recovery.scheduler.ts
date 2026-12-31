@@ -9,9 +9,16 @@ import { SchedulerRegistry } from '@nestjs/schedule';
 import { InjectRepository } from '@nestjs/typeorm';
 import { CronJob } from 'cron';
 import { AppConfigService } from 'src/infrastructure/app-config/app-config.service';
-import { LessThan, Repository } from 'typeorm';
+import {
+	FindOperator,
+	IsNull,
+	LessThan,
+	MoreThanOrEqual,
+	Repository,
+} from 'typeorm';
 import { BookUpdateJobService } from './book-update.service';
 import { ChapterScrapingService } from './chapter-scraping.service';
+import { ChapterScrapingSharedService } from './chapter-scraping.shared';
 import { CoverImageService } from './cover-image.service';
 
 const CRON_JOB_NAME = 'scraping-recovery-cron';
@@ -33,6 +40,7 @@ export class ScrapingRecoveryScheduler implements OnModuleInit {
 		@InjectRepository(Book)
 		private readonly bookRepository: Repository<Book>,
 		private readonly chapterScrapingService: ChapterScrapingService,
+		private readonly chapterScrapingShared: ChapterScrapingSharedService,
 		private readonly coverImageService: CoverImageService,
 		private readonly bookUpdateJobService: BookUpdateJobService,
 		private readonly configService: AppConfigService,
@@ -107,12 +115,24 @@ export class ScrapingRecoveryScheduler implements OnModuleInit {
 		const permanentFailures = await this.chapterRepository.find({
 			where: {
 				scrapingStatus: ScrapingStatus.ERROR,
-				retries: maxRetries,
+				retries: MoreThanOrEqual(maxRetries),
+				failureReportedAt: IsNull(),
 			},
 			relations: ['book'],
 		});
 
 		for (const chapter of permanentFailures) {
+			const claimed = await this.claimFailureReport(
+				this.chapterRepository,
+				{
+					id: chapter.id,
+					scrapingStatus: ScrapingStatus.ERROR,
+					retries: MoreThanOrEqual(maxRetries),
+					failureReportedAt: IsNull(),
+				},
+			);
+			if (!claimed) continue;
+
 			this.eventEmitter.emit(BookEvents.SCRAPING_PERMANENT_FAILURE, {
 				entityType: 'chapter',
 				entityId: chapter.id,
@@ -173,12 +193,24 @@ export class ScrapingRecoveryScheduler implements OnModuleInit {
 		const permanentFailures = await this.coverRepository.find({
 			where: {
 				scrapingStatus: ScrapingStatus.ERROR,
-				retries: maxRetries,
+				retries: MoreThanOrEqual(maxRetries),
+				failureReportedAt: IsNull(),
 			},
 			relations: ['book'],
 		});
 
 		for (const cover of permanentFailures) {
+			const claimed = await this.claimFailureReport(
+				this.coverRepository,
+				{
+					id: cover.id,
+					scrapingStatus: ScrapingStatus.ERROR,
+					retries: MoreThanOrEqual(maxRetries),
+					failureReportedAt: IsNull(),
+				},
+			);
+			if (!claimed) continue;
+
 			this.eventEmitter.emit(BookEvents.SCRAPING_PERMANENT_FAILURE, {
 				entityType: 'cover',
 				entityId: cover.id,
@@ -200,13 +232,17 @@ export class ScrapingRecoveryScheduler implements OnModuleInit {
 		stuckDate.setHours(stuckDate.getHours() - thresholdHours);
 
 		// Capítulos presos
-		const stuckChapters = await this.chapterRepository.find({
+		const unansweredChapters = await this.chapterRepository.find({
 			where: {
 				scrapingStatus: ScrapingStatus.PROCESS,
 				updatedAt: LessThan(stuckDate),
 			},
 			relations: ['book'],
 		});
+		const stuckChapters =
+			await this.chapterScrapingShared.withoutPendingRequest(
+				unansweredChapters,
+			);
 
 		if (stuckChapters.length > 0) {
 			this.logger.warn(
@@ -218,8 +254,17 @@ export class ScrapingRecoveryScheduler implements OnModuleInit {
 						chapter.id,
 					);
 				} else {
-					chapter.scrapingStatus = ScrapingStatus.ERROR;
-					await this.chapterRepository.save(chapter);
+					const claimed = await this.claimFailureReport(
+						this.chapterRepository,
+						{
+							id: chapter.id,
+							scrapingStatus: ScrapingStatus.PROCESS,
+							retries: MoreThanOrEqual(maxRetries),
+							updatedAt: LessThan(stuckDate),
+						},
+					);
+					if (!claimed) continue;
+
 					this.eventEmitter.emit(
 						BookEvents.SCRAPING_PERMANENT_FAILURE,
 						{
@@ -251,8 +296,17 @@ export class ScrapingRecoveryScheduler implements OnModuleInit {
 				if (cover.retries < maxRetries) {
 					await this.coverImageService.addCoverToQueueById(cover.id);
 				} else {
-					cover.scrapingStatus = ScrapingStatus.ERROR;
-					await this.coverRepository.save(cover);
+					const claimed = await this.claimFailureReport(
+						this.coverRepository,
+						{
+							id: cover.id,
+							scrapingStatus: ScrapingStatus.PROCESS,
+							retries: MoreThanOrEqual(maxRetries),
+							updatedAt: LessThan(stuckDate),
+						},
+					);
+					if (!claimed) continue;
+
 					this.eventEmitter.emit(
 						BookEvents.SCRAPING_PERMANENT_FAILURE,
 						{
@@ -266,5 +320,26 @@ export class ScrapingRecoveryScheduler implements OnModuleInit {
 				}
 			}
 		}
+	}
+
+	/**
+	 * Registra a falha permanente antes do aviso. O UPDATE condicional faz só uma
+	 * instância da API avisar, mesmo que a leitura venha de uma réplica atrasada.
+	 */
+	private async claimFailureReport(
+		repository: Repository<Chapter> | Repository<Cover>,
+		criteria: {
+			id: string;
+			scrapingStatus: ScrapingStatus;
+			retries: FindOperator<number>;
+			failureReportedAt?: FindOperator<Date>;
+			updatedAt?: FindOperator<Date>;
+		},
+	): Promise<boolean> {
+		const { affected } = await repository.update(criteria, {
+			scrapingStatus: ScrapingStatus.ERROR,
+			failureReportedAt: new Date(),
+		});
+		return Boolean(affected);
 	}
 }

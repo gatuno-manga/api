@@ -18,7 +18,32 @@ export function normalizeUrl(url: string): string {
 	}
 }
 
+/**
+ * Host by which a website is registered and found, from a URL or a bare host.
+ * An invalid value is returned as it came, for the validation to reject.
+ */
+export function toWebsiteHost(value: string): string {
+	const url = value.trim();
+	const withScheme = /^[a-z][a-z\d+.-]*:\/\//i.test(url)
+		? url
+		: `https://${url}`;
+	if (!URL.canParse(withScheme)) return value;
+	return new URL(withScheme).hostname.replace(/^www\./, '');
+}
+
 export function normalizeUrls(urls: string[]): string[] {
 	if (!Array.isArray(urls)) return urls;
 	return urls.map(normalizeUrl);
+}
+
+/**
+ * Troca uma URL dentro de um texto HTML ou Markdown, sem tocar em outra URL
+ * mais longa que comece com ela (ex.: 'https://a.com/1' em 'https://a.com/10').
+ */
+export function replaceUrl(text: string, from: string, to: string): string {
+	const escaped = from.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+	return text.replace(
+		new RegExp(`${escaped}(?=[\\s"'<>)]|$)`, 'g'),
+		() => to,
+	);
 }

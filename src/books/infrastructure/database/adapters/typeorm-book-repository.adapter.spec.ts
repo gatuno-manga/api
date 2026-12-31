@@ -1,10 +1,20 @@
+import { BookPageOptionsDto } from '@books/application/dto/book-page-options.dto';
+import {
+	AuthorsFilterStrategy,
+	ExcludeTagsFilterStrategy,
+	type FilterStrategy,
+	SearchFilterStrategy,
+	TagsFilterStrategy,
+} from '@books/application/strategies';
 import { Book as DomainBook } from '@books/domain/entities/book';
 import { BookOrderField } from '@books/domain/enums/book-order-field.enum';
+import type { AccessContext } from '@books/domain/types/criteria.types';
 import { Book as InfrastructureBook } from '@books/infrastructure/database/entities/book.entity';
 import { Test, type TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
+import { FilterLogic } from 'src/common/enum/filter-logic.enum';
 import { OrderDirection } from 'src/common/enum/order-direction.enum';
-import { Repository } from 'typeorm';
+import { DataSource, Repository } from 'typeorm';
 import { TypeOrmBookRepositoryAdapter } from './typeorm-book-repository.adapter';
 
 describe('TypeOrmBookRepositoryAdapter', () => {
@@ -535,28 +545,118 @@ describe('TypeOrmBookRepositoryAdapter', () => {
 	});
 
 	describe('findRandom', () => {
-		it('should return a random book', async () => {
-			const book = {
-				id: '1',
-				title: 'Random Book',
-			} as InfrastructureBook;
-			mockQueryBuilder.getOne.mockResolvedValue(book);
+		const accessContext = {
+			blockedAll: false,
+			effectiveMaxWeightSensitiveContent: 0,
+		} as AccessContext;
+		let dataSource: DataSource;
 
-			const accessContext = {
-				blockedAll: false,
-				effectiveMaxWeightSensitiveContent: 100,
-			} as any;
+		beforeAll(async () => {
+			// Never connected: only builds the SQL.
+			dataSource = new DataSource({
+				type: 'mysql',
+				database: 'gatuno',
+				entities: [`${__dirname}/../../../../**/*.entity.ts`],
+			});
+			await (
+				dataSource as unknown as { buildMetadatas(): Promise<void> }
+			).buildMetadatas();
+		});
 
-			const result = await adapter.findRandom(
-				{ limit: 1 } as any,
+		const draw = async (
+			options: Partial<BookPageOptionsDto>,
+			strategies: FilterStrategy[],
+		) => {
+			const queryBuilder = dataSource
+				.getRepository(InfrastructureBook)
+				.createQueryBuilder('book');
+			jest.spyOn(queryBuilder, 'getOne').mockResolvedValue({
+				id: 'book-1',
+			} as InfrastructureBook);
+			mockRepository.createQueryBuilder.mockReturnValueOnce(queryBuilder);
+
+			const book = await adapter.findRandom(
+				Object.assign(new BookPageOptionsDto(), options),
 				accessContext,
+				strategies,
+			);
+			const [sql, parameters] = queryBuilder.getQueryAndParameters();
+			return { book, sql, parameters };
+		};
+
+		it('should read a single id, however large the catalog is', async () => {
+			const { book, sql } = await draw({}, []);
+
+			expect(book).toEqual({ id: 'book-1' });
+			expect(sql).toMatch(/^SELECT `book`\.`id` AS `book_id` FROM/);
+			expect(sql).toMatch(/ORDER BY RAND\(\) ASC LIMIT 1$/);
+		});
+
+		it('should give a book the same chance no matter how many of the tags it has', async () => {
+			const { sql } = await draw(
+				{ tags: ['tag-1', 'tag-2'], tagsLogic: FilterLogic.OR },
+				[new TagsFilterStrategy()],
+			);
+
+			expect(sql).toContain('GROUP BY `book`.`id`');
+		});
+
+		it('should provide the alternative titles that the search filter reads', async () => {
+			const { sql } = await draw({ search: 'solo' }, [
+				new SearchFilterStrategy(),
+			]);
+
+			expect(sql).toContain('`alternativeTitles`.`title` LIKE');
+			expect(sql).toMatch(/LEFT JOIN `\w+` `alternativeTitles`/);
+		});
+
+		it('should count tags, excluded tags and authors separately when all are required', async () => {
+			const { parameters } = await draw(
+				{
+					tags: ['tag-1', 'tag-2', 'tag-3'],
+					tagsLogic: FilterLogic.AND,
+					excludeTags: ['tag-4', 'tag-5'],
+					excludeTagsLogic: FilterLogic.AND,
+					authors: ['author-1'],
+					authorsLogic: FilterLogic.AND,
+				},
+				[
+					new TagsFilterStrategy(),
+					new ExcludeTagsFilterStrategy(),
+					new AuthorsFilterStrategy(),
+				],
+			);
+
+			expect(
+				parameters.filter((value) => typeof value === 'number'),
+			).toEqual([0, 3, 2, 1]);
+		});
+
+		it('should draw nothing for a user blocked from every book', async () => {
+			const book = await adapter.findRandom(
+				new BookPageOptionsDto(),
+				{ ...accessContext, blockedAll: true },
 				[],
 			);
 
-			expect(result).toEqual(book);
-			expect(mockQueryBuilder.orderBy).toHaveBeenCalledWith('RAND()');
+			expect(book).toBeNull();
+		});
+
+		it('should not report a database failure as an empty catalog', async () => {
+			const queryBuilder = dataSource
+				.getRepository(InfrastructureBook)
+				.createQueryBuilder('book');
+			jest.spyOn(queryBuilder, 'getOne').mockRejectedValue(
+				new Error('Unknown column'),
+			);
+			mockRepository.createQueryBuilder.mockReturnValueOnce(queryBuilder);
+
+			await expect(
+				adapter.findRandom(new BookPageOptionsDto(), accessContext, []),
+			).rejects.toThrow('Unknown column');
 		});
 	});
+
 	describe('findBooksWithCoverIssues', () => {
 		it('should return books with missing or failed covers', async () => {
 			const books = [
@@ -583,6 +683,38 @@ describe('TypeOrmBookRepositoryAdapter', () => {
 			);
 			expect(mockQueryBuilder.skip).toHaveBeenCalledWith(0);
 			expect(mockQueryBuilder.take).toHaveBeenCalledWith(10);
+		});
+	});
+
+	describe('findByIdsPreservingOrder', () => {
+		const access = { effectiveMaxWeightSensitiveContent: 0 };
+
+		it('should apply the access rules to the ids a search returned', async () => {
+			mockQueryBuilder.getMany.mockResolvedValue([]);
+
+			await adapter.findByIdsPreservingOrder(['id-1'], {
+				...access,
+				denyBookIds: ['id-2'],
+			});
+
+			expect(mockQueryBuilder.andWhere).toHaveBeenCalledWith(
+				'book.id NOT IN (:...denyBookIds)',
+				{ denyBookIds: ['id-2'] },
+			);
+			expect(mockQueryBuilder.setParameter).toHaveBeenCalledWith(
+				'maxWeight',
+				0,
+			);
+		});
+
+		it('should return nothing to a caller who is blocked from everything', async () => {
+			const result = await adapter.findByIdsPreservingOrder(['id-1'], {
+				...access,
+				blockedAll: true,
+			});
+
+			expect(result).toEqual([]);
+			expect(mockQueryBuilder.getMany).not.toHaveBeenCalled();
 		});
 	});
 });

@@ -15,6 +15,7 @@ import { UsersModule } from '@users/users.module';
 import { WebsitesModule } from '@websites/websites.module';
 import { I_UNIT_OF_WORK } from 'src/common/application/ports/unit-of-work.interface';
 import { I_AUTHOR_REPOSITORY } from './application/ports/author-repository.interface';
+import { I_BOOK_READING_PROGRESS_REPOSITORY } from './application/ports/book-reading-progress-repository.interface';
 import { I_BOOK_RELATIONSHIP_REPOSITORY } from './application/ports/book-relationship-repository.interface';
 import { I_BOOK_REPOSITORY } from './application/ports/book-repository.interface';
 import { I_CHAPTER_COMMENT_REPOSITORY } from './application/ports/chapter-comment-repository.interface';
@@ -22,6 +23,7 @@ import { I_CHAPTER_READ_REPOSITORY } from './application/ports/chapter-read-repo
 import { I_CHAPTER_REPOSITORY } from './application/ports/chapter-repository.interface';
 import { I_COVER_REPOSITORY } from './application/ports/cover-repository.interface';
 import { I_PAGE_REPOSITORY } from './application/ports/page-repository.interface';
+import { I_SCAN_GROUP_REPOSITORY } from './application/ports/scan-group-repository.interface';
 import { I_SENSITIVE_CONTENT_REPOSITORY } from './application/ports/sensitive-content-repository.interface';
 import { I_TAG_REPOSITORY } from './application/ports/tag-repository.interface';
 import { ChapterCommentsSyncProvider } from './application/providers/chapter-comments-sync.provider';
@@ -41,9 +43,11 @@ import { ChapterCommentsService } from './application/services/chapter-comments.
 import { ChapterManagementService } from './application/services/chapter-management.service';
 import { ChapterService } from './application/services/chapter.service';
 import { DownloadModule } from './application/services/download.module';
+import { ScanGroupService } from './application/services/scan-group.service';
 import { SensitiveContentService } from './application/services/sensitive-content.service';
 import { TagsService } from './application/services/tags.service';
 import { TypeOrmAuthorRepositoryAdapter } from './infrastructure/database/adapters/typeorm-author-repository.adapter';
+import { TypeOrmBookReadingProgressRepositoryAdapter } from './infrastructure/database/adapters/typeorm-book-reading-progress-repository.adapter';
 import { TypeOrmBookRelationshipRepositoryAdapter } from './infrastructure/database/adapters/typeorm-book-relationship-repository.adapter';
 import { TypeOrmBookRepositoryAdapter } from './infrastructure/database/adapters/typeorm-book-repository.adapter';
 import { TypeOrmChapterCommentRepositoryAdapter } from './infrastructure/database/adapters/typeorm-chapter-comment-repository.adapter';
@@ -51,6 +55,7 @@ import { TypeOrmChapterReadRepositoryAdapter } from './infrastructure/database/a
 import { TypeOrmChapterRepositoryAdapter } from './infrastructure/database/adapters/typeorm-chapter-repository.adapter';
 import { TypeOrmCoverRepositoryAdapter } from './infrastructure/database/adapters/typeorm-cover-repository.adapter';
 import { TypeOrmPageRepositoryAdapter } from './infrastructure/database/adapters/typeorm-page-repository.adapter';
+import { TypeOrmScanGroupRepositoryAdapter } from './infrastructure/database/adapters/typeorm-scan-group-repository.adapter';
 import { TypeOrmSensitiveContentRepositoryAdapter } from './infrastructure/database/adapters/typeorm-sensitive-content-repository.adapter';
 import { TypeOrmTagRepositoryAdapter } from './infrastructure/database/adapters/typeorm-tag-repository.adapter';
 import { TypeOrmUnitOfWorkAdapter } from './infrastructure/database/adapters/typeorm-unit-of-work.adapter';
@@ -64,6 +69,7 @@ import { ChapterRead } from './infrastructure/database/entities/chapter-read.ent
 import { Chapter } from './infrastructure/database/entities/chapter.entity';
 import { Cover } from './infrastructure/database/entities/cover.entity';
 import { Page } from './infrastructure/database/entities/page.entity';
+import { ScanGroup } from './infrastructure/database/entities/scan-group.entity';
 import { SensitiveContent } from './infrastructure/database/entities/sensitive-content.entity';
 import { Tag } from './infrastructure/database/entities/tags.entity';
 import { ChapterSubscriber } from './infrastructure/database/subscribers/chapter.subscriber';
@@ -133,6 +139,7 @@ import { ContentUploadedListener } from './infrastructure/notifiers/content-uplo
 			SensitiveContent,
 			Cover,
 			BookDescription,
+			ScanGroup,
 		]),
 		forwardRef(() => AuthModule),
 		BullModule.registerQueue(
@@ -244,14 +251,23 @@ import { ContentUploadedListener } from './infrastructure/notifiers/content-uplo
 			useClass: TypeOrmChapterReadRepositoryAdapter,
 		},
 		{
+			provide: I_BOOK_READING_PROGRESS_REPOSITORY,
+			useClass: TypeOrmBookReadingProgressRepositoryAdapter,
+		},
+		{
 			provide: I_CHAPTER_COMMENT_REPOSITORY,
 			useClass: TypeOrmChapterCommentRepositoryAdapter,
+		},
+		{
+			provide: I_SCAN_GROUP_REPOSITORY,
+			useClass: TypeOrmScanGroupRepositoryAdapter,
 		},
 		{
 			provide: I_UNIT_OF_WORK,
 			useClass: TypeOrmUnitOfWorkAdapter,
 		},
 		BooksService,
+		ScanGroupService,
 		BookScrapingEvents,
 		BookInitEvents,
 		ChapterService,

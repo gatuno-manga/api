@@ -195,4 +195,66 @@ describe('BooksImageUpdateStrategy', () => {
 			expectedUpdates,
 		);
 	});
+
+	describe('tall image returned as parts', () => {
+		const partResult = (part: number) => ({
+			targetPath: `ab/uuid_part${part}.webp`,
+			metadata: { width: 800, height: 1000 * part } as ImageMetadata,
+			kind: 'part' as const,
+		});
+		const tallEvent: ImageProcessingCompletedEvent = {
+			rawPath: 'processing/ab/uuid.jpg',
+			targetBucket: StorageBucket.BOOKS,
+			results: [partResult(1), partResult(2), partResult(3)],
+		};
+		const expectedParts = [1, 2, 3].map((part) => ({
+			path: `ab/uuid_part${part}.webp`,
+			metadata: { width: 800, height: 1000 * part },
+		}));
+
+		it('hands every part to the pages, top to bottom, while covers keep only the first one', async () => {
+			await strategy.updateBatch([tallEvent]);
+
+			const [pageUpdate] =
+				pageRepositoryMock.updateBatch.mock.calls[0][0];
+			expect(pageUpdate.parts).toEqual(expectedParts);
+			expect(coverRepositoryMock.updateBatch).toHaveBeenCalledWith([
+				expect.objectContaining({
+					newPath: 'ab/uuid_part1.webp',
+					metadata: expectedParts[0].metadata,
+				}),
+			]);
+		});
+
+		it('caches the parts for a chapter whose pages are not stored yet', async () => {
+			await strategy.updateBatch([tallEvent]);
+
+			const [key, cached] = redisClientMock.set.mock.calls[0];
+			expect(key).toBe('pending_optimization:processing/ab/uuid.jpg');
+			expect(JSON.parse(cached).parts).toEqual(expectedParts);
+		});
+
+		it('caches the result before looking for the page, so a chapter being finalized cannot miss it', async () => {
+			await strategy.updateBatch([tallEvent]);
+
+			expect(
+				redisClientMock.set.mock.invocationCallOrder[0],
+			).toBeLessThan(
+				pageRepositoryMock.updateBatch.mock.invocationCallOrder[0],
+			);
+		});
+
+		it('expands an image reprocessed in place (backfill) from its stored path', async () => {
+			await strategy.updateBatch([
+				{ ...tallEvent, rawPath: 'books/ab/uuid.webp' },
+			]);
+
+			expect(pageRepositoryMock.updateBatch).toHaveBeenCalledWith([
+				expect.objectContaining({
+					oldPath: 'ab/uuid.webp',
+					parts: expectedParts,
+				}),
+			]);
+		});
+	});
 });

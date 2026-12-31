@@ -14,6 +14,7 @@ import { ChapterManagementService } from './chapter-management.service';
 describe('BookCreationService - Alternative Titles', () => {
 	let service: BookCreationService;
 	let bookRepository: any;
+	let saveChapters: jest.Mock;
 
 	beforeEach(async () => {
 		bookRepository = {
@@ -22,6 +23,8 @@ describe('BookCreationService - Alternative Titles', () => {
 				.mockResolvedValue({ conflict: false }),
 			save: jest.fn().mockImplementation((book) => Promise.resolve(book)),
 		};
+
+		saveChapters = jest.fn().mockResolvedValue([]);
 
 		const unitOfWork = {
 			runInTransaction: jest.fn().mockImplementation((cb) =>
@@ -39,7 +42,7 @@ describe('BookCreationService - Alternative Titles', () => {
 							.mockResolvedValue([]),
 					}),
 					getChapterRepository: () => ({
-						saveAll: jest.fn().mockResolvedValue([]),
+						saveAll: saveChapters,
 					}),
 					getCoverRepository: () => ({
 						saveAll: jest.fn().mockResolvedValue([]),
@@ -115,5 +118,23 @@ describe('BookCreationService - Alternative Titles', () => {
 		expect(result.alternativeTitles[0].title).toBe('String Alt');
 		expect(result.alternativeTitles[1].title).toBe('Object Alt');
 		expect(result.alternativeTitles[1].languageCode).toBe('ja-JP');
+	});
+
+	// index + language is unique within a book: without the language, the same
+	// chapter in two languages would make the whole creation fail.
+	it('keeps the language of each chapter', async () => {
+		const dto = new CreateBookDto();
+		dto.title = 'Main Title';
+		dto.chapters = [
+			{ url: 'https://a.test/pt/1', index: 1, languageCode: 'pt-BR' },
+			{ url: 'https://a.test/en/1', index: 1, languageCode: 'en-US' },
+		];
+
+		await service.createBook(dto);
+
+		expect(saveChapters).toHaveBeenCalledWith([
+			expect.objectContaining({ index: 1, languageCode: 'pt-BR' }),
+			expect.objectContaining({ index: 1, languageCode: 'en-US' }),
+		]);
 	});
 });

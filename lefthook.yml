@@ -9,3 +9,6 @@ pre-commit:
     check-code:
       glob: "*.{js,ts,cjs,mjs,json}"
       run: npx @biomejs/biome check --write --no-errors-on-unmatched --files-ignore-unknown=true {staged_files} && git add {staged_files}
+    run-new-migrations:
+      glob: "src/infrastructure/database/migrations/*.ts"
+      run: bash scripts/database/run-new-migrations.sh

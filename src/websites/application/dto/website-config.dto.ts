@@ -1,3 +1,4 @@
+import { IsStringRecord } from '@common/decorators/is-string-record.decorator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { CookieConfig } from '@websites/domain/storage-config';
 import {
@@ -99,6 +100,15 @@ export class WebsiteConfigDto {
 	@IsString()
 	newBookExtractScript?: string;
 
+	@ApiPropertyOptional({
+		description:
+			'Function that receives { targetUrl } and returns an ordered array of absolute chapter image URLs. When set, selector is ignored for chapters',
+		example: 'async ({ targetUrl }) => []',
+	})
+	@IsOptional()
+	@IsString()
+	chapterExtractScript?: string | null;
+
 	/** Cookies to inject before navigation */
 	@ApiPropertyOptional({
 		description: 'Cookies injected before navigation',
@@ -164,4 +174,15 @@ export class WebsiteConfigDto {
 	@IsOptional()
 	@IsString()
 	proxyUrl?: string | null;
+
+	@ApiPropertyOptional({
+		description:
+			'HTTP headers sent with every request made while scraping this website, including image downloads from other hosts',
+		type: 'object',
+		additionalProperties: { type: 'string' },
+		example: { Referer: 'https://example.com/' },
+	})
+	@IsOptional()
+	@IsStringRecord()
+	headers?: Record<string, string> | null;
 }

@@ -1,8 +1,18 @@
 import { BookType } from '@books/domain/enums/book-type.enum';
 import { ScrapingStatus } from '@books/domain/enums/scrapingStatus.enum';
 import { ImageMetadataModel } from '@common/infrastructure/graphql/models/image-metadata.model';
-import { Field, ID, Int, ObjectType, registerEnumType } from '@nestjs/graphql';
+import {
+	Field,
+	Float,
+	ID,
+	Int,
+	ObjectType,
+	registerEnumType,
+} from '@nestjs/graphql';
 import { ChapterModel } from './chapter.model';
+
+export const BOOK_READING_PROGRESS_DESCRIPTION =
+	'Progress of the signed-in caller in this book; null for anonymous callers.';
 
 registerEnumType(BookType, { name: 'BookType' });
 registerEnumType(ScrapingStatus, { name: 'ScrapingStatus' });
@@ -64,6 +74,9 @@ export class CoverModel {
 	url: string;
 
 	@Field()
+	thumbnailUrl: string;
+
+	@Field()
 	isMain: boolean;
 
 	@Field(() => ImageMetadataModel, { nullable: true })
@@ -80,6 +93,37 @@ export class AlternativeTitleModel {
 
 	@Field(() => Int)
 	rank: number;
+}
+
+@ObjectType('BookLastChapter')
+export class BookLastChapterModel {
+	@Field(() => ID)
+	id: string;
+
+	@Field(() => String, { nullable: true })
+	title: string | null;
+
+	@Field(() => Float)
+	index: number;
+
+	@Field()
+	languageCode: string;
+}
+
+@ObjectType('BookReadingProgress')
+export class BookReadingProgressModel {
+	@Field(() => Int, {
+		description:
+			'Chapters the reader marked read; the same chapter in several languages counts once. Can exceed totalChapters when the languages do not have the same chapters.',
+	})
+	chaptersRead: number;
+
+	@Field(() => BookLastChapterModel, {
+		nullable: true,
+		description:
+			'Chapter whose reading progress was saved last; null when there is none.',
+	})
+	lastChapter: BookLastChapterModel | null;
 }
 
 @ObjectType('Book')
@@ -137,6 +181,12 @@ export class BookModel {
 
 	@Field(() => Int, { defaultValue: 0 })
 	totalChapters: number;
+
+	@Field(() => BookReadingProgressModel, {
+		nullable: true,
+		description: BOOK_READING_PROGRESS_DESCRIPTION,
+	})
+	readingProgress?: BookReadingProgressModel | null;
 
 	@Field()
 	createdAt: Date;

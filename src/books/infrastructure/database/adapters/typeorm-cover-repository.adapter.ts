@@ -4,7 +4,10 @@ import { Cover as InfrastructureCover } from '@books/infrastructure/database/ent
 import { Injectable, Optional } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { ImageMetadata } from '@src/common/domain/value-objects/image-metadata.vo';
-import { ImageVariant } from '@src/common/domain/value-objects/image-variant.vo';
+import {
+	ImageVariant,
+	mergeVariants,
+} from '@src/common/domain/value-objects/image-variant.vo';
 import {
 	EntityManager,
 	FindOptionsOrder,
@@ -55,6 +58,7 @@ export class TypeOrmCoverRepositoryAdapter implements ICoverRepository {
 				selected: cover.selected,
 				scrapingStatus: cover.scrapingStatus,
 				retries: cover.retries,
+				failureReportedAt: cover.failureReportedAt,
 			} as Parameters<Repository<InfrastructureCover>['update']>[1]);
 			return cover;
 		}
@@ -169,7 +173,13 @@ export class TypeOrmCoverRepositoryAdapter implements ICoverRepository {
 			variants?: ImageVariant[];
 		}[],
 	): Promise<void> {
-		const oldPaths = updates.map((u) => u.oldPath);
+		// Legacy rows store url with the "books/" bucket prefix while backfill events strip it.
+		const oldPaths = updates.flatMap((u) =>
+			u.oldPath.startsWith('processing/') ||
+			u.oldPath.startsWith('books/')
+				? [u.oldPath]
+				: [u.oldPath, `books/${u.oldPath}`],
+		);
 		const originalUrls = updates
 			.map((u) => u.originalUrl)
 			.filter(Boolean) as string[];
@@ -188,15 +198,29 @@ export class TypeOrmCoverRepositoryAdapter implements ICoverRepository {
 			const update = updates.find(
 				(u) =>
 					(u.originalUrl && u.originalUrl === cover.originalUrl) ||
-					u.oldPath === cover.url,
+					u.oldPath === cover.url ||
+					`books/${u.oldPath}` === cover.url,
 			);
 			if (update) {
+				// Um reprocessamento parcial traz só as larguras que faltavam.
+				const isSameImage =
+					cover.url === update.newPath ||
+					cover.url === `books/${update.newPath}`;
 				await this.repository.update(cover.id, {
 					url: update.newPath,
 					...(update.metadata
 						? { metadata: update.metadata as ImageMetadata }
 						: {}),
-					...(update.variants ? { variants: update.variants } : {}),
+					...(update.variants
+						? {
+								variants: isSameImage
+									? mergeVariants(
+											cover.variants,
+											update.variants,
+										)
+									: update.variants,
+							}
+						: {}),
 				} as Parameters<Repository<InfrastructureCover>['update']>[1]);
 			}
 		}

@@ -1,4 +1,7 @@
-import { BookChaptersCursorOptionsDto } from '@books/application/dto/book-chapters-cursor-options.dto';
+import {
+	BookChaptersCursorOptionsDto,
+	CHAPTER_PAGE_MAX_LIMIT,
+} from '@books/application/dto/book-chapters-cursor-options.dto';
 import { BookPageOptionsDto } from '@books/application/dto/book-page-options.dto';
 import { ChapterCommentsPageOptionsDto } from '@books/application/dto/chapter-comments-page-options.dto';
 import { AuthorsService } from '@books/application/services/authors.service';
@@ -8,11 +11,14 @@ import { ChapterCommentsService } from '@books/application/services/chapter-comm
 import { ChapterService } from '@books/application/services/chapter.service';
 import { TagsService } from '@books/application/services/tags.service';
 import { resolveLocalizedField } from '@books/application/utils/localization.utils';
+import { LIST_COVER_WIDTH } from '@books/domain/constants/cover.constants';
 import { AuthorBiography } from '@books/domain/entities/author-biography';
 import { BookFilterInput } from '@books/infrastructure/graphql/models/book-filter.input';
 import {
 	AuthorModel,
+	BOOK_READING_PROGRESS_DESCRIPTION,
 	BookModel,
+	BookReadingProgressModel,
 	CoverModel,
 	TagModel,
 } from '@books/infrastructure/graphql/models/book.model';
@@ -38,6 +44,8 @@ import {
 import { CurrentUserDto } from 'src/auth/application/dto/current-user.dto';
 import { GqlCurrentUser } from 'src/auth/infrastructure/framework/gql-current-user.decorator';
 import { OptionalGqlJwtAuthGuard } from 'src/auth/infrastructure/framework/optional-gql-jwt-auth.guard';
+import { findSmallestVariantFrom } from 'src/common/domain/value-objects/image-variant.vo';
+import { GraphQLCacheInterceptor } from 'src/common/interceptors/graphql-cache.interceptor';
 import { UserAwareCacheInterceptor } from 'src/common/interceptors/user-aware-cache.interceptor';
 import { CursorPageDto } from 'src/common/pagination/cursor-page.dto';
 import { PageDto } from 'src/common/pagination/page.dto';
@@ -71,8 +79,8 @@ export class BookResolver {
 
 	@Query(() => PaginatedBookResponseModel, { name: 'books' })
 	@UseGuards(OptionalGqlJwtAuthGuard)
-	@UseInterceptors(UserAwareCacheInterceptor)
-	@CacheTTL(180)
+	@UseInterceptors(GraphQLCacheInterceptor)
+	@CacheTTL(180_000)
 	async getBooks(
 		@Args('filter', { type: () => BookFilterInput, nullable: true })
 		filter?: BookFilterInput,
@@ -140,6 +148,17 @@ export class BookResolver {
 		};
 	}
 
+	// The cache hands dates back as strings, which the Date scalar turns into null.
+	@ResolveField(() => Date, { name: 'createdAt' })
+	getBookCreatedAt(@Parent() book: BookModel): Date {
+		return new Date(book.createdAt);
+	}
+
+	@ResolveField(() => Date, { name: 'updatedAt' })
+	getBookUpdatedAt(@Parent() book: BookModel): Date {
+		return new Date(book.updatedAt);
+	}
+
 	@ResolveField(() => [AuthorModel], { name: 'authors' })
 	async getBookAuthors(
 		@Parent() book: BookModel,
@@ -174,6 +193,23 @@ export class BookResolver {
 		return tags as TagModel[];
 	}
 
+	// Resolved per request, outside the cached parent query, so it is always
+	// current and never leaves the reader it belongs to.
+	@ResolveField(() => BookReadingProgressModel, {
+		name: 'readingProgress',
+		nullable: true,
+		description: BOOK_READING_PROGRESS_DESCRIPTION,
+	})
+	async getReadingProgress(
+		@Parent() book: BookModel,
+		@GqlCurrentUser() user?: CurrentUserDto,
+	): Promise<BookReadingProgressModel | null> {
+		if (!user?.userId) return null;
+		return this.dataLoaderService
+			.readingProgressLoader(user.userId)
+			.load(book.id);
+	}
+
 	@ResolveField(() => PaginatedChapterResponseModel, { name: 'chapters' })
 	async getBookChapters(
 		@Parent() book: BookModel,
@@ -203,7 +239,9 @@ export class BookResolver {
 		options.cursor = filter.cursor;
 		options.order = filter.order;
 		options.languageCode = filter.languageCode;
-		Object.assign(options, { limit: filter.limit ?? 100 });
+		Object.assign(options, {
+			limit: Math.min(filter.limit ?? 100, CHAPTER_PAGE_MAX_LIMIT),
+		});
 
 		const result = await this.booksService.getChapters(
 			book.id,
@@ -227,6 +265,9 @@ export class BookResolver {
 		return (covers || []).map((cover) => ({
 			id: cover.id,
 			url: cover.url,
+			thumbnailUrl:
+				findSmallestVariantFrom(cover.variants, LIST_COVER_WIDTH)
+					?.path ?? cover.url,
 			isMain: cover.selected,
 			metadata: cover.metadata as ImageMetadataModel,
 		}));

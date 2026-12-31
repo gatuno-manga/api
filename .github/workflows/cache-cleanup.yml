@@ -1,0 +1,27 @@
+name: Cache Cleanup
+
+on:
+  pull_request:
+    types:
+      - closed
+  schedule:
+    - cron: "0 4 * * *"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Preview deletions without removing caches"
+        required: false
+        type: boolean
+        default: false
+
+permissions: {}
+
+jobs:
+  cleanup:
+    permissions:
+      actions: write
+    uses: gatuno-manga/workflows/.github/workflows/cache-cleanup.yml@main
+    with:
+      max_age_days: 3
+      max_total_mb: 6144
+      dry_run: ${{ inputs.dry_run || false }}

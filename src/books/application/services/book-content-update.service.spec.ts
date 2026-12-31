@@ -12,6 +12,7 @@ import { ClientKafka } from '@nestjs/microservices';
 import { Test, TestingModule } from '@nestjs/testing';
 import { WebsiteService } from '@websites/application/services/website.service';
 import { BookContentUpdateService } from './book-content-update.service';
+import { ScanGroupService } from './scan-group.service';
 
 describe('BookContentUpdateService', () => {
 	let service: BookContentUpdateService;
@@ -50,6 +51,8 @@ describe('BookContentUpdateService', () => {
 		addCoverToQueue: jest.fn(),
 	};
 
+	const mockScanGroupService = { creditChapters: jest.fn() };
+
 	const mockRedisService = {
 		getClient: jest.fn().mockReturnValue({
 			set: jest.fn(),
@@ -73,6 +76,7 @@ describe('BookContentUpdateService', () => {
 				{ provide: EventEmitter2, useValue: mockEventEmitter },
 				{ provide: CoverImageService, useValue: mockCoverImageService },
 				{ provide: RedisService, useValue: mockRedisService },
+				{ provide: ScanGroupService, useValue: mockScanGroupService },
 			],
 		}).compile();
 
@@ -136,6 +140,42 @@ describe('BookContentUpdateService', () => {
 					title: 'Chapter 2 (New)',
 				}),
 			);
+		});
+
+		// The database allows one chapter per index and language, and one conflict
+		// would lose every new chapter of the update.
+		it('skips an index that another scan group already fills in a language other than the default', async () => {
+			const book = {
+				id: 'book-1',
+				chapters: [
+					{
+						id: 'ch-1',
+						index: '1.00000',
+						languageCode: 'en-US',
+						originalUrl: 'http://example.com/alfa/1',
+					},
+				] as any[],
+			} as Book;
+			mockChapterRepository.findByBookId.mockResolvedValue([]);
+			mockChapterRepository.create.mockImplementation((dto) => dto);
+			mockChapterRepository.saveAll.mockImplementation(
+				async (entities) => entities,
+			);
+
+			const result = await service.syncChapters(book, [
+				{
+					url: 'http://example.com/beta/1',
+					index: 1,
+					languageCode: 'en-US',
+				},
+				{
+					url: 'http://example.com/beta/2',
+					index: 2,
+					languageCode: 'en-US',
+				},
+			]);
+
+			expect(result.map((chapter) => chapter.index)).toEqual([2]);
 		});
 
 		it('should skip chapters with duplicate URLs', async () => {
@@ -257,6 +297,38 @@ describe('BookContentUpdateService', () => {
 			expect(result).toHaveLength(1);
 			expect(result[0].index).toBe(2);
 		});
+	});
+
+	it('credits the scan groups of an update once its chapters are saved', async () => {
+		mockBookRepository.findById.mockResolvedValue({
+			id: 'book-1',
+			chapters: [],
+			covers: [],
+		});
+		mockChapterRepository.findByBookId.mockResolvedValue([]);
+		mockChapterRepository.create.mockImplementation((dto) => dto);
+		mockChapterRepository.saveAll.mockImplementation(
+			async (entities) => entities,
+		);
+		const chapters = [
+			{
+				url: 'http://example.com/1',
+				index: 1,
+				scanGroups: [{ name: 'Alfa' }],
+			},
+		];
+
+		await service.addScrapedChapters('book-1', chapters, []);
+
+		expect(mockScanGroupService.creditChapters).toHaveBeenCalledWith(
+			'book-1',
+			chapters,
+		);
+		expect(
+			mockChapterRepository.saveAll.mock.invocationCallOrder[0],
+		).toBeLessThan(
+			mockScanGroupService.creditChapters.mock.invocationCallOrder[0],
+		);
 	});
 
 	describe('scheduleNextScrape', () => {

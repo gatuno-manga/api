@@ -4,6 +4,7 @@ import { BookPageOptionsDto } from '@books/application/dto/book-page-options.dto
 import { BookRelationshipsQueryDto } from '@books/application/dto/book-relationships-query.dto';
 import { OfflineSyncQueryDto } from '@books/application/dto/offline-sync-query.dto';
 import { BooksService } from '@books/application/services/books.service';
+import { BookListProgressInterceptor } from '@books/infrastructure/http/interceptors/book-list-progress.interceptor';
 import { CacheTTL } from '@nestjs/cache-manager';
 import {
 	Controller,
@@ -43,8 +44,8 @@ export class BooksController {
 	@Get()
 	@Permissions(PermissionsEnum.BOOKS_VIEW)
 	@Throttle({ long: { limit: 100, ttl: 60000 } })
-	@UseInterceptors(UserAwareCacheInterceptor)
-	@CacheTTL(180)
+	@UseInterceptors(BookListProgressInterceptor, UserAwareCacheInterceptor)
+	@CacheTTL(180_000)
 	@ApiDocsGetAllBooks()
 	@UseGuards(OptionalAuthGuard)
 	getAllBooks(

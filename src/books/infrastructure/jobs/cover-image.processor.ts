@@ -63,6 +63,7 @@ export class CoverImageProcessor extends WorkerHost implements OnModuleInit {
 				.set({
 					scrapingStatus: ScrapingStatus.PROCESS,
 					retries: () => 'retries + 1',
+					failureReportedAt: null,
 				})
 				.where('bookId = :bookId', { bookId })
 				.andWhere('originalUrl IN (:...urls)', { urls })
