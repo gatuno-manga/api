@@ -44,7 +44,7 @@ export class ChapterController {
 	@UseInterceptors(UserAwareCacheInterceptor)
 	@CacheTTL(600)
 	@ApiDocsGetChapter()
-	@UseGuards(OptionalAuthGuard)
+	@UseGuards(OptionalAuthGuard, PermissionsGuard)
 	getChapter(@Param('idChapter') idChapter: string) {
 		return this.chapterService.getChapter(idChapter);
 	}
@@ -128,7 +128,7 @@ export class ChapterController {
 	@Permissions(PermissionsEnum.CHAPTERS_VIEW)
 	@Throttle({ long: { limit: 100, ttl: 60000 } })
 	@ApiDocsGetChaptersBatch()
-	@UseGuards(OptionalAuthGuard)
+	@UseGuards(OptionalAuthGuard, PermissionsGuard)
 	getChaptersBatch(@Body() chapterIds: string[]) {
 		return this.chapterService.getChaptersBatch(chapterIds);
 	}
