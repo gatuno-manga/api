@@ -41,9 +41,10 @@ export class FavoritesSyncProvider
 		);
 	}
 
-	async push(user: CurrentUserDto, data: SyncFavoriteDto[]): Promise<void> {
+	async push(user: CurrentUserDto, data: unknown[]): Promise<void> {
 		const userId = UserId.create(user.userId);
-		for (const favorite of data) {
+		// The global pipe has already validated these rows.
+		for (const favorite of data as SyncFavoriteDto[]) {
 			try {
 				if (favorite.deletedAt) {
 					await this.unfavoriteBookUseCase.execute(

@@ -51,9 +51,10 @@ export class SavedPagesSyncProvider
 		});
 	}
 
-	async push(user: CurrentUserDto, data: SyncSavedPageDto[]): Promise<void> {
+	async push(user: CurrentUserDto, data: unknown[]): Promise<void> {
 		const userId = UserId.create(user.userId);
-		for (const page of data) {
+		// The global pipe has already validated these rows.
+		for (const page of data as SyncSavedPageDto[]) {
 			try {
 				if (page.deletedAt) {
 					await this.savedPagesService.unsavePageByPageId(
