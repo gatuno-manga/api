@@ -1,8 +1,14 @@
 import { I_BOOK_READING_PROGRESS_REPOSITORY } from '@books/application/ports/book-reading-progress-repository.interface';
 import { BooksService } from '@books/application/services/books.service';
-import { CACHE_MANAGER } from '@nestjs/cache-manager';
+import { CACHE_MANAGER, CacheModule } from '@nestjs/cache-manager';
+import { ExecutionContext, INestApplication } from '@nestjs/common';
 import { Test, type TestingModule } from '@nestjs/testing';
+import { CurrentUserDto } from 'src/auth/application/dto/current-user.dto';
+import { OptionalAuthGuard } from 'src/auth/infrastructure/framework/optional-auth.guard';
 import { PermissionsGuard } from 'src/users/application/services/permissions.guard';
+import { UserPermissionsService } from 'src/users/application/services/user-permissions.service';
+import { PermissionsEnum } from 'src/users/domain/enums/permissions.enum';
+import request from 'supertest';
 import { BooksController } from './books.controller';
 
 describe('BooksController', () => {
@@ -312,13 +318,90 @@ describe('BooksController', () => {
 				.fn()
 				.mockResolvedValue(mockResult);
 
-			const result = await controller.getOfflineSync(id, query);
+			const result = await controller.getOfflineSync(id, query, {
+				userId: 'user-1',
+				maxWeightSensitiveContent: 5,
+			} as CurrentUserDto);
 
 			expect(booksService.getOfflineSyncData).toHaveBeenCalledWith(
 				id,
 				date,
+				5,
+				'user-1',
 			);
 			expect(result).toEqual(mockResult);
 		});
+	});
+});
+
+describe('BooksController permissions', () => {
+	let app: INestApplication;
+	const userPermissionsService = {
+		getPermissions: jest.fn(),
+		getGuestPermissions: jest.fn(),
+	};
+	const booksService = {
+		getOfflineSyncData: jest.fn(async () => []),
+		getInfos: jest.fn(async () => ({})),
+	};
+
+	// Signs the request in as the user named by the x-user header.
+	const signInByHeader = {
+		canActivate: (context: ExecutionContext) => {
+			const incoming = context.switchToHttp().getRequest();
+			const userId = incoming.headers['x-user'];
+			if (userId) incoming.user = { userId };
+			return true;
+		},
+	};
+	const get = (path: string) =>
+		request(app.getHttpServer()).get(`/books/book-1/${path}`);
+
+	beforeAll(async () => {
+		const moduleRef = await Test.createTestingModule({
+			imports: [CacheModule.register({ isGlobal: true })],
+			controllers: [BooksController],
+			providers: [
+				{ provide: BooksService, useValue: booksService },
+				{
+					provide: I_BOOK_READING_PROGRESS_REPOSITORY,
+					useValue: { findByBookIds: jest.fn() },
+				},
+				{
+					provide: UserPermissionsService,
+					useValue: userPermissionsService,
+				},
+			],
+		})
+			.overrideGuard(OptionalAuthGuard)
+			.useValue(signInByHeader)
+			.compile();
+		app = moduleRef.createNestApplication();
+		await app.init();
+	});
+
+	afterAll(async () => {
+		await app.close();
+	});
+
+	beforeEach(() => {
+		userPermissionsService.getPermissions.mockResolvedValue([]);
+		userPermissionsService.getGuestPermissions.mockResolvedValue([
+			PermissionsEnum.BOOKS_VIEW,
+		]);
+	});
+
+	it('should let a user sync offline with a permission that guests do not have', async () => {
+		userPermissionsService.getPermissions.mockResolvedValue([
+			PermissionsEnum.SYNC_ALL,
+		]);
+
+		await get('offline-sync').set('x-user', 'user-1').expect(200);
+		await get('offline-sync').expect(403);
+	});
+
+	it('should refuse a book to a user who lost the permission, even while guests have it', async () => {
+		await get('infos').set('x-user', 'user-1').expect(403);
+		await get('infos').expect(200);
 	});
 });

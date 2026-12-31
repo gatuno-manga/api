@@ -64,7 +64,11 @@ export class ChapterResolver {
 	) {
 		await this.chapterService.markChapterAsRead(chapterId, user.userId);
 		return {
-			...(await this.chapterService.getChapter(chapterId)),
+			...(await this.chapterService.getChapter(
+				chapterId,
+				user.maxWeightSensitiveContent,
+				user.userId,
+			)),
 			read: true,
 		};
 	}
@@ -78,7 +82,11 @@ export class ChapterResolver {
 	) {
 		await this.chapterService.markChapterAsUnread(chapterId, user.userId);
 		return {
-			...(await this.chapterService.getChapter(chapterId)),
+			...(await this.chapterService.getChapter(
+				chapterId,
+				user.maxWeightSensitiveContent,
+				user.userId,
+			)),
 			read: false,
 		};
 	}

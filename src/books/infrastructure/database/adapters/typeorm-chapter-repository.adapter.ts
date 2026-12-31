@@ -100,6 +100,32 @@ export class TypeOrmChapterRepositoryAdapter implements IChapterRepository {
 		await this.repository.update(id, updateData);
 	}
 
+	async updateLocked(
+		id: string,
+		change: (chapter: DomainChapter) => Partial<DomainChapter> | null,
+	): Promise<DomainChapter | null> {
+		return this.repository.manager.transaction(async (manager) => {
+			const current = await manager
+				.getRepository(InfrastructureChapter)
+				.findOne({
+					where: { id },
+					loadEagerRelations: false,
+					lock: { mode: 'pessimistic_write' },
+				});
+			if (!current) return null;
+
+			const data = change(Object.assign(new DomainChapter(), current));
+			if (!data) return null;
+
+			const chapters = new TypeOrmChapterRepositoryAdapter(
+				this.repository,
+				manager,
+			);
+			await chapters.update(id, data);
+			return chapters.findById(id, ['book']);
+		});
+	}
+
 	async delete(id: string): Promise<void> {
 		await this.repository.delete(id);
 	}
@@ -350,25 +376,6 @@ export class TypeOrmChapterRepositoryAdapter implements IChapterRepository {
 		Object.assign(entity, data);
 		const result = new DomainChapter();
 		Object.assign(result, entity);
-		return result;
-	}
-
-	merge(chapter: DomainChapter, data: Partial<DomainChapter>): DomainChapter {
-		const entity = this.repository.create();
-		Object.assign(entity, chapter);
-
-		const updateData: Parameters<
-			Repository<InfrastructureChapter>['merge']
-		>[1] = {};
-		if (data.title !== undefined) updateData.title = data.title;
-		if (data.languageCode !== undefined)
-			updateData.languageCode = data.languageCode;
-		if (data.index !== undefined) updateData.index = data.index;
-		if (data.content !== undefined) updateData.content = data.content;
-
-		const merged = this.repository.merge(entity, updateData);
-		const result = new DomainChapter();
-		Object.assign(result, merged);
 		return result;
 	}
 

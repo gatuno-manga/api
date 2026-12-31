@@ -9,7 +9,6 @@ import { Injectable, Logger } from '@nestjs/common';
 import { ModuleRef } from '@nestjs/core';
 import { ReadingProgressService } from '@users/application/use-cases/reading-progress.service';
 import { SavedPagesService } from '@users/application/use-cases/saved-pages.service';
-import { SyncResponseDto } from '@users/infrastructure/http/dto/reading-progress.dto';
 
 @Injectable()
 export class ProcessSyncUseCase {
@@ -37,29 +36,20 @@ export class ProcessSyncUseCase {
 			`Iniciando sincronização unificada para o usuário: ${user.userId}`,
 		);
 
-		let readingProgress: SyncResponseDto;
+		// Read before any query, so nothing written meanwhile is skipped.
+		const syncedAt = new Date();
 		const syncedComments: ChapterCommentNode[] = [];
 
 		// 1. Sincronizar progresso de leitura
-		if (dto.readingProgress) {
-			readingProgress = await this.readingProgressService.syncProgress(
-				user.userId,
-				{
-					progress: dto.readingProgress,
-					lastSyncAt: dto.lastSyncAt
-						? new Date(dto.lastSyncAt)
-						: undefined,
-				},
-			);
-		} else {
-			readingProgress = {
-				synced: await this.readingProgressService.getAllProgress(
-					user.userId,
-				),
-				conflicts: [],
-				lastSyncAt: new Date(),
-			};
-		}
+		const readingProgress = await this.readingProgressService.syncProgress(
+			user.userId,
+			{
+				progress: dto.readingProgress ?? [],
+				lastSyncAt: dto.lastSyncAt
+					? new Date(dto.lastSyncAt)
+					: undefined,
+			},
+		);
 
 		// 2. Sincronizar páginas salvas
 		if (dto.savedPages) {
@@ -129,7 +119,7 @@ export class ProcessSyncUseCase {
 			readingProgress,
 			savedPages,
 			comments: syncedComments,
-			syncedAt: new Date(),
+			syncedAt,
 		};
 	}
 }

@@ -47,8 +47,9 @@ export class ChapterCommentsSyncProvider
 		}));
 	}
 
-	async push(user: CurrentUserDto, data: SyncCommentDto[]): Promise<void> {
-		for (const comment of data) {
+	async push(user: CurrentUserDto, data: unknown[]): Promise<void> {
+		// The global pipe has already validated these rows.
+		for (const comment of data as SyncCommentDto[]) {
 			try {
 				if (comment.deletedAt && comment.id) {
 					await this.chapterCommentsService.deleteComment(

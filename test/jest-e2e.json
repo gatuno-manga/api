@@ -9,7 +9,7 @@
 		"^.+\\.(t|j)s$": "ts-jest"
 	},
 	"transformIgnorePatterns": [
-		"node_modules/(?!(p-limit|yocto-queue|meilisearch)/)"
+		"node_modules/(?!(p-limit|yocto-queue|meilisearch|sanitize-html|htmlparser2|domhandler|domutils|dom-serializer|domelementtype|entities)/)"
 	],
 	"moduleNameMapper": {
 		"^@/(.*)$": "<rootDir>/../src/$1",

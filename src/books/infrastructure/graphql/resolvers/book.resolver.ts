@@ -50,6 +50,9 @@ import { UserAwareCacheInterceptor } from 'src/common/interceptors/user-aware-ca
 import { CursorPageDto } from 'src/common/pagination/cursor-page.dto';
 import { PageDto } from 'src/common/pagination/page.dto';
 import { MediaUrlService } from 'src/common/services/media-url.service';
+import { PermissionsGuard } from 'src/users/application/services/permissions.guard';
+import { Permissions } from 'src/users/domain/decorators/permissions.decorator';
+import { PermissionsEnum } from 'src/users/domain/enums/permissions.enum';
 
 @Resolver(() => BookModel)
 export class BookResolver {
@@ -281,14 +284,22 @@ export class BookResolver {
 		);
 	}
 
-	// The optional guard still matters: it puts the caller on the request so
-	// that ChapterResolver can resolve the per-user `read` field.
+	// The optional guard puts the caller on the request, also for
+	// ChapterResolver to resolve the per-user `read` field.
 	@Query(() => ChapterModel, { name: 'chapter', nullable: true })
-	@UseGuards(OptionalGqlJwtAuthGuard)
+	@UseGuards(OptionalGqlJwtAuthGuard, PermissionsGuard)
+	@Permissions(PermissionsEnum.CHAPTERS_VIEW)
 	@UseInterceptors(UserAwareCacheInterceptor)
 	@CacheTTL(600)
-	async getChapter(@Args('id', { type: () => ID }) id: string) {
-		return this.chapterService.getChapter(id);
+	async getChapter(
+		@Args('id', { type: () => ID }) id: string,
+		@GqlCurrentUser() user?: CurrentUserDto,
+	) {
+		return this.chapterService.getChapter(
+			id,
+			user?.maxWeightSensitiveContent,
+			user?.userId,
+		);
 	}
 
 	@Query(() => PaginatedCommentResponseModel, { name: 'bookComments' })

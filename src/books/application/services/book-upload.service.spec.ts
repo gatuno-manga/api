@@ -7,8 +7,12 @@ import { I_BOOK_REPOSITORY } from '@books/application/ports/book-repository.inte
 import { I_CHAPTER_REPOSITORY } from '@books/application/ports/chapter-repository.interface';
 import { I_COVER_REPOSITORY } from '@books/application/ports/cover-repository.interface';
 import { I_PAGE_REPOSITORY } from '@books/application/ports/page-repository.interface';
+import { ChapterTextSanitizerService } from '@books/application/services/chapter-text-sanitizer.service';
 import { BookEvents } from '@books/domain/constants/events.constant';
 import { ContentFormat } from '@books/domain/enums/content-format.enum';
+import { ContentType } from '@books/domain/enums/content-type.enum';
+import { EmptyChapterTextException } from '@books/domain/exceptions/empty-chapter-text.exception';
+import { SanitizeHtmlAdapter } from '@books/infrastructure/sanitizers/sanitize-html.adapter';
 import { CustomLogger } from 'src/custom.logger';
 import { FilesService } from 'src/files/application/services/files.service';
 import { BookUploadService } from './book-upload.service';
@@ -38,6 +42,7 @@ describe('BookUploadService', () => {
 	beforeEach(async () => {
 		bookRepository = {
 			findById: jest.fn(),
+			touch: jest.fn(),
 		};
 
 		coverRepository = {
@@ -64,6 +69,11 @@ describe('BookUploadService', () => {
 
 		chapterRepository = {
 			findById: jest.fn(),
+			updateLocked: jest.fn(async (id, change) => ({
+				id,
+				...change(),
+				updatedAt: 'after the write',
+			})),
 			save: jest
 				.fn()
 				.mockImplementation((chapter) => Promise.resolve(chapter)),
@@ -99,6 +109,12 @@ describe('BookUploadService', () => {
 		const module: TestingModule = await Test.createTestingModule({
 			providers: [
 				BookUploadService,
+				{
+					provide: ChapterTextSanitizerService,
+					useValue: new ChapterTextSanitizerService(
+						new SanitizeHtmlAdapter(),
+					),
+				},
 				{ provide: I_BOOK_REPOSITORY, useValue: bookRepository },
 				{ provide: I_COVER_REPOSITORY, useValue: coverRepository },
 				{ provide: I_PAGE_REPOSITORY, useValue: pageRepository },
@@ -258,7 +274,10 @@ describe('BookUploadService', () => {
 		it('should upload text content successfully', async () => {
 			// Arrange
 			const chapterId = 'chapter-1';
-			const dto = { format: ContentFormat.HTML, content: '<p>test</p>' };
+			const dto = {
+				format: ContentFormat.HTML,
+				content: '<p onclick="x()">test</p>',
+			};
 			const chapterMock = {
 				id: chapterId,
 				book: { id: 'book-1' },
@@ -276,13 +295,20 @@ describe('BookUploadService', () => {
 			expect(chapterRepository.findById).toHaveBeenCalledWith(chapterId, [
 				'book',
 			]);
-			expect(chapterRepository.save).toHaveBeenCalledWith(
-				expect.objectContaining({
-					content: '<p>test</p>',
-					contentFormat: ContentFormat.HTML,
-				}),
-			);
-			expect(result.content).toBe('<p>test</p>');
+			expect(result).toEqual({
+				id: chapterId,
+				contentType: ContentType.TEXT,
+				content: '<p>test</p>',
+				contentFormat: ContentFormat.HTML,
+				// The scraper would replace a text that has a status.
+				scrapingStatus: null,
+				documentPath: null,
+				documentFormat: null,
+				// Without it, a client that keeps the chapter misses the change.
+				updatedAt: 'after the write',
+			});
+			// The book list can be ordered by the last update.
+			expect(bookRepository.touch).toHaveBeenCalledWith('book-1');
 		});
 
 		it('should delete previous document if it exists', async () => {
@@ -304,6 +330,40 @@ describe('BookUploadService', () => {
 				'old/doc.pdf',
 				expect.any(String),
 			);
+		});
+
+		it('answers not found for a chapter deleted during the upload', async () => {
+			chapterRepository.findById.mockResolvedValue({
+				id: 'chapter-1',
+				book: { id: 'book-1' },
+			});
+			chapterRepository.updateLocked.mockResolvedValue(null);
+
+			await expect(
+				service.uploadChapterTextContent('chapter-1', {
+					format: ContentFormat.PLAIN,
+					content: 'A',
+				}),
+			).rejects.toThrow(NotFoundException);
+			expect(eventEmitter.emit).not.toHaveBeenCalled();
+		});
+
+		it('keeps the previous document when nothing is left of the text', async () => {
+			chapterRepository.findById.mockResolvedValue({
+				id: 'chapter-1',
+				book: { id: 'book-1' },
+				documentPath: 'old/doc.pdf',
+			});
+
+			await expect(
+				service.uploadChapterTextContent('chapter-1', {
+					format: ContentFormat.HTML,
+					content: '<script>x()</script>',
+				}),
+			).rejects.toThrow(EmptyChapterTextException);
+
+			expect(filesService.deleteFile).not.toHaveBeenCalled();
+			expect(chapterRepository.updateLocked).not.toHaveBeenCalled();
 		});
 	});
 });

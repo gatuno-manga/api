@@ -14,7 +14,10 @@ describe('ChapterResolver', () => {
 	let chapterReadLoader: jest.Mock;
 	let load: jest.Mock;
 
-	const user = { userId: 'user-1' } as CurrentUserDto;
+	const user = {
+		userId: 'user-1',
+		maxWeightSensitiveContent: 18,
+	} as CurrentUserDto;
 	const chapter = { id: 'chapter-1' } as ChapterModel;
 
 	beforeEach(async () => {
@@ -91,7 +94,11 @@ describe('ChapterResolver', () => {
 				'chapter-1',
 				'user-1',
 			);
-			expect(chapterService.getChapter).toHaveBeenCalledWith('chapter-1');
+			expect(chapterService.getChapter).toHaveBeenCalledWith(
+				'chapter-1',
+				18,
+				'user-1',
+			);
 		});
 
 		it('propagates a missing chapter', async () => {
@@ -115,7 +122,11 @@ describe('ChapterResolver', () => {
 				'chapter-1',
 				'user-1',
 			);
-			expect(chapterService.getChapter).toHaveBeenCalledWith('chapter-1');
+			expect(chapterService.getChapter).toHaveBeenCalledWith(
+				'chapter-1',
+				18,
+				'user-1',
+			);
 		});
 	});
 

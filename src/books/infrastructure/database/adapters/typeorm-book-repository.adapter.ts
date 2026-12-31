@@ -4,6 +4,7 @@ import { FilterStrategy } from '@books/application/strategies/filter-strategy.in
 import { resolveBookListRequest } from '@books/application/utils/book-list-cursor';
 import { Book as DomainBook } from '@books/domain/entities/book';
 import { BookOrderField } from '@books/domain/enums/book-order-field.enum';
+import { ScrapingStatus } from '@books/domain/enums/scrapingStatus.enum';
 import {
 	AccessContext,
 	BookCriteria,
@@ -11,6 +12,7 @@ import {
 	PositionedBook,
 } from '@books/domain/types/criteria.types';
 import { Book as InfrastructureBook } from '@books/infrastructure/database/entities/book.entity';
+import { Chapter } from '@books/infrastructure/database/entities/chapter.entity';
 import { Injectable, Logger, Optional } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { OrderDirection } from 'src/common/enum/order-direction.enum';
@@ -121,6 +123,11 @@ export class TypeOrmBookRepositoryAdapter implements IBookRepository {
 
 		const saved = await this.repository.save(infrastructureBook);
 		return saved as unknown as DomainBook;
+	}
+
+	async touch(id: string): Promise<void> {
+		// TypeORM adds the `UpdateDateColumn` to every update.
+		await this.repository.update(id, {});
 	}
 
 	async update(id: string, data: Partial<DomainBook>): Promise<void> {
@@ -589,10 +596,17 @@ export class TypeOrmBookRepositoryAdapter implements IBookRepository {
 	async findAllInProcess(): Promise<DomainBook[]> {
 		const books = await this.repository
 			.createQueryBuilder('book')
-			.leftJoin('book.chapters', 'chapter')
-			.where('chapter.scrapingStatus = :status', {
-				status: 'process',
+			.where((queryBuilder) => {
+				const chapterInProcess = queryBuilder
+					.subQuery()
+					.select('1')
+					.from(Chapter, 'chapter')
+					.where('chapter.bookId = book.id')
+					.andWhere('chapter.scrapingStatus = :status')
+					.getQuery();
+				return `EXISTS ${chapterInProcess}`;
 			})
+			.setParameter('status', ScrapingStatus.PROCESS)
 			.getMany();
 		return books as unknown as DomainBook[];
 	}

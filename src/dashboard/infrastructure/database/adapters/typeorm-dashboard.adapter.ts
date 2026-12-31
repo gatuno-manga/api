@@ -22,6 +22,8 @@ interface RawStatusCount {
 	count: string;
 }
 
+type StatusCount = DashboardStats['status']['books'][number];
+
 interface RawNameCount {
 	name: string;
 	count: string;
@@ -85,38 +87,14 @@ export class TypeOrmDashboardAdapter implements DashboardRepositoryPort {
 			}
 		};
 
-		// Base query for counts that depend on book filter
-		const bookBaseQb = this.bookRepository.createQueryBuilder('book');
-		applySensitiveFilter(bookBaseQb);
-
-		const [
-			totalBooks,
-			totalUsers,
-			totalTags,
-			totalAuthors,
-			totalSensitiveContent,
-		] = await Promise.all([
-			bookBaseQb.getCount(),
-			this.userRepository.count(),
-			this.tagRepository.count(),
-			this.authorRepository.count(),
-			this.sensitiveContentRepository.count(),
-		]);
-
-		// Total chapters (needs join with book if filtered)
-		const chapterQb = this.chapterRepository
-			.createQueryBuilder('chapter')
-			.innerJoin('chapter.book', 'book');
-		applySensitiveFilter(chapterQb);
-		const totalChapters = await chapterQb.getCount();
-
-		// Total pages (needs join with book if filtered)
-		const pageQb = this.pageRepository
+		// Not getCount(): with joins it counts DISTINCT ids, which is slow on
+		// millions of pages, and these joins never repeat a page.
+		const totalPagesQb = this.pageRepository
 			.createQueryBuilder('page')
 			.innerJoin('page.chapter', 'chapter')
-			.innerJoin('chapter.book', 'book');
-		applySensitiveFilter(pageQb);
-		const totalPages = await pageQb.getCount();
+			.innerJoin('chapter.book', 'book')
+			.select('COUNT(*)', 'count');
+		applySensitiveFilter(totalPagesQb);
 
 		// Agrupar status de scraping dos livros
 		const booksByStatusQb = this.bookRepository
@@ -125,8 +103,6 @@ export class TypeOrmDashboardAdapter implements DashboardRepositoryPort {
 			.addSelect('COUNT(book.id)', 'count')
 			.groupBy('book.scrapingStatus');
 		applySensitiveFilter(booksByStatusQb);
-		const booksByStatus =
-			await booksByStatusQb.getRawMany<RawStatusCount>();
 
 		// Agrupar status de scraping dos capítulos
 		const chaptersByStatusQb = this.chapterRepository
@@ -136,8 +112,6 @@ export class TypeOrmDashboardAdapter implements DashboardRepositoryPort {
 			.addSelect('COUNT(chapter.id)', 'count')
 			.groupBy('chapter.scrapingStatus');
 		applySensitiveFilter(chaptersByStatusQb);
-		const chaptersByStatus =
-			await chaptersByStatusQb.getRawMany<RawStatusCount>();
 
 		// Agrupar livros por conteúdo sensível
 		const sensitiveContentDistributionQb = this.bookRepository
@@ -147,8 +121,6 @@ export class TypeOrmDashboardAdapter implements DashboardRepositoryPort {
 			.addSelect('COUNT(book.id)', 'count')
 			.groupBy('sc.name');
 		applySensitiveFilter(sensitiveContentDistributionQb);
-		const sensitiveContentDistribution =
-			await sensitiveContentDistributionQb.getRawMany<RawNameCount>();
 
 		// Agrupar livros por tags (Top 10)
 		const tagsDistributionQb = this.bookRepository
@@ -160,28 +132,45 @@ export class TypeOrmDashboardAdapter implements DashboardRepositoryPort {
 			.orderBy('count', 'DESC')
 			.limit(10);
 		applySensitiveFilter(tagsDistributionQb);
-		const tagsDistribution =
-			await tagsDistributionQb.getRawMany<RawNameCount>();
+
+		const [
+			totalUsers,
+			totalTags,
+			totalAuthors,
+			totalSensitiveContent,
+			totalPages,
+			rawBooksByStatus,
+			rawChaptersByStatus,
+			sensitiveContentDistribution,
+			tagsDistribution,
+		] = await Promise.all([
+			this.userRepository.count(),
+			this.tagRepository.count(),
+			this.authorRepository.count(),
+			this.sensitiveContentRepository.count(),
+			totalPagesQb.getRawOne<{ count: string }>(),
+			booksByStatusQb.getRawMany<RawStatusCount>(),
+			chaptersByStatusQb.getRawMany<RawStatusCount>(),
+			sensitiveContentDistributionQb.getRawMany<RawNameCount>(),
+			tagsDistributionQb.getRawMany<RawNameCount>(),
+		]);
+
+		const booksByStatus = this.toStatusCounts(rawBooksByStatus);
+		const chaptersByStatus = this.toStatusCounts(rawChaptersByStatus);
 
 		return {
 			counts: {
-				books: totalBooks,
-				chapters: totalChapters,
+				books: this.sumCounts(booksByStatus),
+				chapters: this.sumCounts(chaptersByStatus),
 				users: totalUsers,
-				pages: totalPages,
+				pages: Number.parseInt(totalPages?.count ?? '0', 10),
 				tags: totalTags,
 				authors: totalAuthors,
 				sensitiveContent: totalSensitiveContent,
 			},
 			status: {
-				books: booksByStatus.map((item) => ({
-					status: item.status || 'UNKNOWN',
-					count: Number.parseInt(item.count, 10),
-				})),
-				chapters: chaptersByStatus.map((item) => ({
-					status: item.status || 'UNKNOWN',
-					count: Number.parseInt(item.count, 10),
-				})),
+				books: booksByStatus,
+				chapters: chaptersByStatus,
 			},
 			sensitiveContent: sensitiveContentDistribution.map((item) => ({
 				name: item.name,
@@ -192,5 +181,16 @@ export class TypeOrmDashboardAdapter implements DashboardRepositoryPort {
 				count: Number.parseInt(item.count, 10),
 			})),
 		};
+	}
+
+	private toStatusCounts(rows: RawStatusCount[]): StatusCount[] {
+		return rows.map((row) => ({
+			status: row.status || 'UNKNOWN',
+			count: Number.parseInt(row.count, 10),
+		}));
+	}
+
+	private sumCounts(counts: StatusCount[]): number {
+		return counts.reduce((total, { count }) => total + count, 0);
 	}
 }

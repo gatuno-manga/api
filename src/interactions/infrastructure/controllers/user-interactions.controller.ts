@@ -4,6 +4,7 @@ import {
 } from '@/books/application/ports/book-repository.interface';
 import { GetFavoritesUseCase } from '@/interactions/application/use-cases/get-favorites.use-case';
 import { GetMqttTopicsUseCase } from '@/interactions/application/use-cases/get-mqtt-topics.use-case';
+import { AppConfigService } from '@app-config/app-config.service';
 import { CurrentUserDto } from '@auth/application/dto/current-user.dto';
 import { CurrentUser } from '@auth/infrastructure/framework/current-user.decorator';
 import { JwtAuthGuard } from '@auth/infrastructure/framework/jwt-auth.guard';
@@ -25,7 +26,10 @@ import { PermissionsGuard } from 'src/users/application/services/permissions.gua
 import { Permissions } from 'src/users/domain/decorators/permissions.decorator';
 import { PermissionsEnum } from 'src/users/domain/enums/permissions.enum';
 import { FavoritesCursorOptionsDto } from '../http/dto/favorites-cursor-options.dto';
-import { ApiDocsGetFavorites } from './swagger/interactions.swagger';
+import {
+	ApiDocsGetFavorites,
+	ApiDocsGetMqttTopics,
+} from './swagger/interactions.swagger';
 
 @ApiTags('Interactions')
 @Controller('interactions')
@@ -38,6 +42,7 @@ export class UserInteractionsController {
 		private readonly getMqttTopicsUseCase: GetMqttTopicsUseCase,
 		@Inject(I_BOOK_REPOSITORY)
 		private readonly bookRepository: IBookRepository,
+		private readonly appConfig: AppConfigService,
 	) {}
 
 	@Get('favorites')
@@ -95,8 +100,10 @@ export class UserInteractionsController {
 
 	@Get('mqtt-topics')
 	@Permissions(PermissionsEnum.PROFILE_VIEW)
+	@ApiDocsGetMqttTopics()
 	async getMqttTopics(@CurrentUser() user: CurrentUserDto) {
 		const topics = await this.getMqttTopicsUseCase.execute(user.userId);
-		return { topics };
+		const broker = this.appConfig.advertisedBroker;
+		return { topics, ...(broker && { broker }) };
 	}
 }

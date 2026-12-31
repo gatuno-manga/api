@@ -57,7 +57,6 @@ export class ChapterCommentsController {
 
 	@Post()
 	@AuthenticatedApi()
-	@UseGuards(PermissionsGuard)
 	@Permissions(PermissionsEnum.CHAPTER_COMMENTS_CREATE)
 	@Throttle({ medium: { limit: 20, ttl: 60000 } })
 	@ApiDocsCreateComment()
@@ -71,7 +70,6 @@ export class ChapterCommentsController {
 
 	@Post(':parentId/replies')
 	@AuthenticatedApi()
-	@UseGuards(PermissionsGuard)
 	@Permissions(PermissionsEnum.CHAPTER_COMMENTS_CREATE)
 	@Throttle({ medium: { limit: 20, ttl: 60000 } })
 	@ApiDocsCreateReply()
@@ -91,7 +89,6 @@ export class ChapterCommentsController {
 
 	@Patch(':commentId')
 	@AuthenticatedApi()
-	@UseGuards(PermissionsGuard)
 	@Permissions(PermissionsEnum.CHAPTER_COMMENTS_MANAGE_OWN)
 	@Throttle({ medium: { limit: 20, ttl: 60000 } })
 	@ApiDocsUpdateComment()
@@ -111,7 +108,6 @@ export class ChapterCommentsController {
 
 	@Delete(':commentId')
 	@AuthenticatedApi()
-	@UseGuards(PermissionsGuard)
 	@Permissions(PermissionsEnum.CHAPTER_COMMENTS_MANAGE_OWN)
 	@Throttle({ medium: { limit: 20, ttl: 60000 } })
 	@ApiDocsDeleteComment()

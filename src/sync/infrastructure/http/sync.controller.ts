@@ -45,16 +45,24 @@ export class SyncController {
 			? new Date(query.lastSyncAt)
 			: undefined;
 		const providers = this.syncRegistry.getAllProviders();
+		// Read before any query, so nothing written meanwhile is skipped.
+		const syncedAt = new Date();
 
 		const data: Record<string, unknown> = {};
+		const cursors: Record<string, Date | null> = {};
 		for (const provider of providers) {
 			const featureName = provider.getFeatureName();
-			data[featureName] = await provider.pull(user, lastSyncAt);
+			const rows = await provider.pull(user, lastSyncAt);
+			data[featureName] = rows;
+			if (provider.cursorOf) {
+				cursors[featureName] = provider.cursorOf(rows, lastSyncAt);
+			}
 		}
 
 		return {
-			syncedAt: new Date(),
+			syncedAt,
 			data,
+			cursors,
 		};
 	}
 
@@ -66,15 +74,20 @@ export class SyncController {
 		@Body() dto: PushSyncRequestDto,
 	) {
 		const providers = this.syncRegistry.getAllProviders();
+		const syncedAt = new Date();
 
+		const results: Record<string, unknown[]> = {};
 		for (const provider of providers) {
 			const featureName = provider.getFeatureName();
 			const payload = (dto as Record<string, unknown[]>)[featureName];
 			if (payload && Array.isArray(payload)) {
-				await provider.push(user, payload);
+				const rowResults = await provider.push(user, payload);
+				if (Array.isArray(rowResults)) {
+					results[featureName] = rowResults;
+				}
 			}
 		}
 
-		return { success: true, syncedAt: new Date() };
+		return { success: true, syncedAt, results };
 	}
 }

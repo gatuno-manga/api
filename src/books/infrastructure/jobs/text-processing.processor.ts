@@ -9,6 +9,7 @@ import { OnWorkerEvent, Processor, WorkerHost } from '@nestjs/bullmq';
 import { Inject, Logger, OnModuleInit } from '@nestjs/common';
 import { ClientKafka } from '@nestjs/microservices';
 import { InjectRepository } from '@nestjs/typeorm';
+import { WebsiteService } from '@websites/application/services/website.service';
 import { Job } from 'bullmq';
 import { Parser } from 'htmlparser2';
 import { Repository } from 'typeorm';
@@ -31,6 +32,7 @@ export class TextProcessingProcessor
 		private readonly scraperClient: ClientKafka,
 		private readonly configService: AppConfigService,
 		private readonly mediaUrlService: MediaUrlService,
+		private readonly websiteService: WebsiteService,
 	) {
 		super();
 	}
@@ -55,8 +57,13 @@ export class TextProcessingProcessor
 			let entity: Chapter | ChapterComment | null = null;
 
 			if (source === 'CHAPTER') {
-				entity = await this.chapterRepository.findOne({
+				// Uma réplica atrasada mostraria o texto antigo, sem as imagens
+				// novas. Com relações, `findOne` faz antes uma consulta sem o
+				// comentário, que iria para a réplica.
+				[entity = null] = await this.chapterRepository.find({
 					where: { id: entityId },
+					relations: ['book'],
+					comment: 'force_master',
 				});
 				content = (entity as Chapter)?.content || '';
 			} else if (source === 'COMMENT') {
@@ -94,6 +101,15 @@ export class TextProcessingProcessor
 				source: source,
 				format: format,
 				imageUrls: externalUrls,
+				// Qualquer leitor escolhe os hosts de um comentário: eles não podem
+				// receber os cabeçalhos e cookies cadastrados para um site.
+				websiteId:
+					source === 'CHAPTER'
+						? await this.findWebsiteId(
+								entity as Chapter,
+								externalUrls,
+							)
+						: undefined,
 				uploadTarget: {
 					bucket: StorageBucket.PROCESSING,
 				},
@@ -162,6 +178,25 @@ export class TextProcessingProcessor
 		}
 
 		return [...new Set(urls)]; // Deduplicate
+	}
+
+	/**
+	 * Site cujos cabeçalhos o scraper usa no download: o de origem do capítulo,
+	 * um dos sites do livro ou, sem nenhum deles, o que hospeda uma das imagens.
+	 */
+	private async findWebsiteId(
+		{ originalUrl, book }: Chapter,
+		imageUrls: string[],
+	): Promise<string | undefined> {
+		const hosts = [originalUrl, ...(book?.originalUrl ?? []), ...imageUrls]
+			.filter((url): url is string => !!url && URL.canParse(url))
+			.map((url) => new URL(url).hostname);
+
+		for (const host of new Set(hosts)) {
+			const website = await this.websiteService.getByUrl(host);
+			if (website?.isActive) return website.id;
+		}
+		return undefined;
 	}
 
 	private isExternalUrl(url: string, internalHost: string): boolean {

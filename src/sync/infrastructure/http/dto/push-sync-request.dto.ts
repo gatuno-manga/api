@@ -1,8 +1,12 @@
 import { ApiProperty, ApiPropertyOptional, OmitType } from '@nestjs/swagger';
 import { CreateSavedPageDto } from '@users/infrastructure/http/dto/create-saved-page.dto';
-import { SaveReadingProgressDto } from '@users/infrastructure/http/dto/reading-progress.dto';
+import {
+	MAX_PUSHED_PROGRESS_ROWS,
+	SaveReadingProgressDto,
+} from '@users/infrastructure/http/dto/reading-progress.dto';
 import { Type } from 'class-transformer';
 import {
+	ArrayMaxSize,
 	IsArray,
 	IsDateString,
 	IsNotEmpty,
@@ -51,9 +55,8 @@ export class PushSyncRequestDto {
 	@ApiPropertyOptional({ type: [SaveReadingProgressDto] })
 	@IsOptional()
 	@IsArray()
-	@ValidateNested({ each: true })
-	@Type(() => SaveReadingProgressDto)
-	[SyncFeature.READING_PROGRESS]?: SaveReadingProgressDto[];
+	@ArrayMaxSize(MAX_PUSHED_PROGRESS_ROWS)
+	[SyncFeature.READING_PROGRESS]?: unknown[];
 
 	@ApiPropertyOptional({ type: [SyncSavedPageDto] })
 	@IsOptional()

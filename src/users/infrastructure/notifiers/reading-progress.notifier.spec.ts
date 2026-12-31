@@ -60,6 +60,7 @@ describe('ReadingProgressNotifier', () => {
 			const payload = {
 				userId: 'user-1',
 				chapterId: 'ch-1',
+				updatedAt: new Date('2026-01-01T00:00:00.001Z'),
 			};
 
 			notifier.handleProgressDeletedEvent(payload);
@@ -68,7 +69,10 @@ describe('ReadingProgressNotifier', () => {
 				MqttTopics.USERS.READING_PROGRESS(payload.userId),
 				{
 					event: 'progress:deleted',
-					payload: { chapterId: payload.chapterId },
+					payload: {
+						chapterId: payload.chapterId,
+						updatedAt: payload.updatedAt,
+					},
 				},
 			);
 		});
@@ -79,6 +83,7 @@ describe('ReadingProgressNotifier', () => {
 			const payload = {
 				userId: 'user-1',
 				bookId: 'bk-1',
+				updatedAt: new Date('2026-01-01T00:00:00.001Z'),
 			};
 
 			notifier.handleBookProgressDeletedEvent(payload);
@@ -87,7 +92,10 @@ describe('ReadingProgressNotifier', () => {
 				MqttTopics.USERS.READING_PROGRESS(payload.userId),
 				{
 					event: 'progress:book:deleted',
-					payload: { bookId: payload.bookId },
+					payload: {
+						bookId: payload.bookId,
+						updatedAt: payload.updatedAt,
+					},
 				},
 			);
 		});

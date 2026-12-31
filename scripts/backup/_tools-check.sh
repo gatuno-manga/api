@@ -57,6 +57,9 @@ _pkg_name() {
         yum:tar)    echo "tar" ;;
         pacman:tar) echo "tar" ;;
         zypper:tar) echo "tar" ;;
+        # find
+        apk:find)    echo "findutils" ;;
+        apk:findutils) echo "findutils" ;;
         *) echo "$tool" ;;  # fallback: mesmo nome
     esac
 }
@@ -290,8 +293,8 @@ hash_filelist() {
         # ao cwd de quem chamou, e o `cd "$workdir"` abaixo mudaria o que
         # esses caminhos relativos apontam.
         local list_abs out_abs
-        list_abs="$(realpath "${list}")"
-        out_abs="$(realpath -m "${out}")"
+        list_abs="$(cd "$(dirname "${list}")" 2>/dev/null && pwd)/$(basename "${list}")"
+        out_abs="$(cd "$(dirname "${out}")" 2>/dev/null && pwd)/$(basename "${out}")"
         (cd "${workdir}" && xargs -r -d '\n' -a "${list_abs}" sha256sum) > "${out_abs}"
     else
         : > "${out}"

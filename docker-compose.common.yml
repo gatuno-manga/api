@@ -28,6 +28,12 @@ services:
       - NANOMQ_HOST=${NANOMQ_HOST:-emqx}
       # Porta interna do broker; NANOMQ_PORT define apenas a porta do host
       - NANOMQ_PORT=1883
+      # Portas e TLS do broker anunciados aos clientes
+      - NANOMQ_PUBLIC_PORT=${NANOMQ_PORT:-1883}
+      - NANOMQ_TLS_PORT=${NANOMQ_TLS_PORT:-8884}
+      - NANOMQ_TLS_ENABLED=${NANOMQ_TLS_ENABLED:-false}
+      - NANOMQ_ADVERTISED_PORT=${NANOMQ_ADVERTISED_PORT:-}
+      - NANOMQ_ADVERTISED_TLS=${NANOMQ_ADVERTISED_TLS:-}
     restart: on-failure:3
     deploy:
       resources:
@@ -328,8 +334,8 @@ services:
     environment:
       - MEILI_MASTER_KEY=${MEILI_MASTER_KEY}
       - MEILI_HOST=http://meilisearch:7700
-       - DB_HOST=proxysql
-      - DB_PORT=${DB_PORT:-6033}
+      - DB_HOST=database-master
+      - DB_PORT=3306
       - DB_USER=${DB_USER}
       - DB_PASSWORD=${DB_PASS}
       - DB_NAME=${DB_NAME}
@@ -342,7 +348,7 @@ services:
     command: >
       sh -c "python3 /meilisync/patch.py && python3 -c \"import os, sys; print(os.path.expandvars(sys.stdin.read()))\" < /meilisync/config.yml > /tmp/config.yml && meilisync -c /tmp/config.yml start"
     depends_on:
-      proxysql:
+      database-master:
         condition: service_healthy
       meilisearch:
         condition: service_healthy

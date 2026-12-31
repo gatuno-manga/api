@@ -11,7 +11,6 @@ import {
 	IsString,
 	IsUrl,
 	MaxLength,
-	ValidateIf,
 } from 'class-validator';
 
 export class UpdateChapterDto {
@@ -60,7 +59,6 @@ export class UpdateChapterDto {
 	})
 	@IsEnum(ContentFormat)
 	@IsOptional()
-	@ValidateIf((dto: UpdateChapterDto) => dto.content !== undefined)
 	format?: ContentFormat;
 
 	@ApiPropertyOptional({

@@ -1,3 +1,4 @@
+import { ApiProperty } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import {
 	ArrayMaxSize,
@@ -8,9 +9,13 @@ import {
 	IsInt,
 	IsOptional,
 	IsUUID,
+	Max,
 	Min,
 	ValidateNested,
 } from 'class-validator';
+
+/** Largest value of a MySQL INT: above it the INSERT fails, and the whole push with it. */
+const MAX_PAGE_NUMBER = 2_147_483_647;
 
 export class SaveReadingProgressDto {
 	@IsUUID('all')
@@ -22,17 +27,25 @@ export class SaveReadingProgressDto {
 	@Type(() => Number)
 	@IsInt()
 	@Min(0)
+	@Max(MAX_PAGE_NUMBER)
 	pageIndex: number;
 
 	@Type(() => Number)
 	@IsInt()
 	@Min(0)
+	@Max(MAX_PAGE_NUMBER)
 	@IsOptional()
 	totalPages?: number;
 
 	@IsBoolean()
 	@IsOptional()
 	completed?: boolean;
+
+	/** The `updatedAt` the client last received for this chapter. */
+	@IsOptional()
+	@IsDate()
+	@Type(() => Date)
+	baseUpdatedAt?: Date;
 }
 
 export class ReadingProgressResponseDto {
@@ -46,13 +59,23 @@ export class ReadingProgressResponseDto {
 	deleted: boolean;
 }
 
+export const MAX_PUSHED_PROGRESS_ROWS = 500;
+
+export class ReadingProgressResultDto {
+	index: number;
+	chapterId?: string;
+	status: 'accepted' | 'conflict' | 'rejected';
+	progress?: ReadingProgressResponseDto;
+	reason?: 'chapter_not_found' | 'invalid';
+}
+
 export class SyncReadingProgressDto {
+	/** Rows are validated one by one, see parseReadingProgressRow. */
+	@ApiProperty({ type: () => [SaveReadingProgressDto] })
 	@IsArray()
 	@ArrayMinSize(1)
-	@ArrayMaxSize(500)
-	@ValidateNested({ each: true })
-	@Type(() => SaveReadingProgressDto)
-	progress: SaveReadingProgressDto[];
+	@ArrayMaxSize(MAX_PUSHED_PROGRESS_ROWS)
+	progress: unknown[];
 
 	@IsOptional()
 	@IsDate()
@@ -75,6 +98,10 @@ export class SyncResponseDto {
 	@IsDate()
 	@Type(() => Date)
 	lastSyncAt: Date;
+
+	results: ReadingProgressResultDto[];
+
+	cursor: Date | null;
 }
 
 export class BulkReadingProgressDto {

@@ -29,6 +29,7 @@ import {
 import { DEFAULT_LANGUAGE_CODE } from '@books/domain/constants/chapter.constants';
 import { Book } from '@books/domain/entities/book';
 import { Cover } from '@books/domain/entities/cover';
+import { ContentFormat } from '@books/domain/enums/content-format.enum';
 import { ScrapingStatus } from '@books/domain/enums/scrapingStatus.enum';
 import {
 	ChapterScrapingSharedService,
@@ -36,6 +37,7 @@ import {
 } from '@books/infrastructure/jobs/chapter-scraping.shared';
 import { StorageBucket } from '@common/enum/storage-bucket.enum';
 import { MediaUrlService } from '@common/services/media-url.service';
+import { replaceHtmlUrls } from '@common/utils/html.utils';
 import { toProcessedImagePath } from '@common/utils/image.utils';
 import { replaceUrl } from '@common/utils/url.utils';
 import { Controller, Inject, Logger } from '@nestjs/common';
@@ -134,8 +136,14 @@ interface CoversFailedPayload {
 interface TextMirroringCompletedPayload {
 	entityId: string;
 	source: 'CHAPTER' | 'COMMENT';
+	format: ContentFormat;
 	urlMap: Record<string, string>;
 }
+
+type MirrorText = (
+	content: string | null,
+	format?: ContentFormat | null,
+) => { content: string } | null;
 
 @Controller()
 export class BooksKafkaConsumer {
@@ -702,25 +710,9 @@ export class BooksKafkaConsumer {
 			);
 			if (!data) continue;
 
-			const { entityId, source, urlMap } = data;
+			const { entityId, source, format, urlMap } = data;
 
 			try {
-				let content = '';
-
-				if (source === 'CHAPTER') {
-					const chapter =
-						await this.chapterRepository.findById(entityId);
-					if (!chapter) continue;
-					content = chapter.content || '';
-				} else if (source === 'COMMENT') {
-					const comment =
-						await this.commentRepository.findById(entityId);
-					if (!comment) continue;
-					content = comment.content || '';
-				}
-
-				if (!content) continue;
-
 				const internalUrlMap = new Map<string, string>();
 				for (const [originalUrl, rawPath] of Object.entries(urlMap)) {
 					// O file-processor apaga o arquivo de "processing/" ao concluir
@@ -732,30 +724,22 @@ export class BooksKafkaConsumer {
 					internalUrlMap.set(originalUrl, internalUrl);
 				}
 
-				let updatedContent = content;
-				internalUrlMap.forEach((internalUrl, originalUrl) => {
-					updatedContent = replaceUrl(
-						updatedContent,
-						originalUrl,
-						internalUrl,
+				const mirror: MirrorText = (content, currentFormat) =>
+					this.mirrorText(
+						content,
+						currentFormat ?? format,
+						internalUrlMap,
 					);
-				});
+				const isUpdated =
+					source === 'CHAPTER'
+						? await this.mirrorChapter(entityId, mirror)
+						: await this.mirrorComment(entityId, mirror);
 
-				if (updatedContent === content) {
+				if (!isUpdated) {
 					this.logger.warn(
 						`Nenhuma URL de imagem substituída em ${source}: ${entityId}`,
 					);
 					continue;
-				}
-
-				if (source === 'CHAPTER') {
-					await this.chapterRepository.update(entityId, {
-						content: updatedContent,
-					});
-				} else if (source === 'COMMENT') {
-					await this.commentRepository.update(entityId, {
-						content: updatedContent,
-					});
 				}
 
 				this.logger.log(
@@ -767,5 +751,55 @@ export class BooksKafkaConsumer {
 				);
 			}
 		}
+	}
+
+	private async mirrorChapter(
+		id: string,
+		mirror: MirrorText,
+	): Promise<boolean> {
+		const chapter = await this.chapterRepository.updateLocked(
+			id,
+			// The format may have changed since the request: replaced as
+			// Markdown, sanitized HTML could gain an attribute.
+			({ content, contentFormat }) => mirror(content, contentFormat),
+		);
+		return chapter !== null;
+	}
+
+	private async mirrorComment(
+		id: string,
+		mirror: MirrorText,
+	): Promise<boolean> {
+		const comment = await this.commentRepository.findById(id);
+		const change = mirror(comment?.content ?? null);
+		if (!change) return false;
+		await this.commentRepository.update(id, change);
+		return true;
+	}
+
+	/** Answers `null` when no URL of the text was mirrored. */
+	private mirrorText(
+		content: string | null,
+		format: ContentFormat,
+		urls: ReadonlyMap<string, string>,
+	): { content: string } | null {
+		if (!content) return null;
+		const mirrored = this.replaceMirroredUrls(content, format, urls);
+		return mirrored === content ? null : { content: mirrored };
+	}
+
+	private replaceMirroredUrls(
+		content: string,
+		format: ContentFormat,
+		urls: ReadonlyMap<string, string>,
+	): string {
+		if (format === ContentFormat.HTML) {
+			return replaceHtmlUrls(content, urls);
+		}
+		return [...urls].reduce(
+			(text, [original, internal]) =>
+				replaceUrl(text, original, internal),
+			content,
+		);
 	}
 }

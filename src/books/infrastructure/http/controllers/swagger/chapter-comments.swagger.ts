@@ -2,6 +2,11 @@ import { applyDecorators } from '@nestjs/common';
 import { ApiOperation, ApiParam, ApiResponse } from '@nestjs/swagger';
 import { COMMON_RESPONSES } from 'src/common/swagger/common-responses';
 
+const BOOK_BLOCKED = {
+	status: 403,
+	description: 'O usuario nao pode acessar o livro do capitulo',
+};
+
 export function ApiDocsListChapterComments() {
 	return applyDecorators(
 		ApiOperation({
@@ -15,6 +20,7 @@ export function ApiDocsListChapterComments() {
 			description: 'Comentarios listados com sucesso',
 		}),
 		ApiResponse(COMMON_RESPONSES.UNAUTHORIZED),
+		ApiResponse(BOOK_BLOCKED),
 		ApiResponse(COMMON_RESPONSES.NOT_FOUND),
 	);
 }
@@ -31,6 +37,7 @@ export function ApiDocsCreateComment() {
 			description: 'Comentario criado com sucesso',
 		}),
 		ApiResponse(COMMON_RESPONSES.UNAUTHORIZED),
+		ApiResponse(BOOK_BLOCKED),
 		ApiResponse(COMMON_RESPONSES.NOT_FOUND),
 	);
 }
@@ -50,6 +57,7 @@ export function ApiDocsCreateReply() {
 		}),
 		ApiResponse(COMMON_RESPONSES.BAD_REQUEST),
 		ApiResponse(COMMON_RESPONSES.UNAUTHORIZED),
+		ApiResponse(BOOK_BLOCKED),
 		ApiResponse(COMMON_RESPONSES.NOT_FOUND),
 	);
 }

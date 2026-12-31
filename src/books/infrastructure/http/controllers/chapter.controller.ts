@@ -44,9 +44,16 @@ export class ChapterController {
 	@UseInterceptors(UserAwareCacheInterceptor)
 	@CacheTTL(600)
 	@ApiDocsGetChapter()
-	@UseGuards(OptionalAuthGuard)
-	getChapter(@Param('idChapter') idChapter: string) {
-		return this.chapterService.getChapter(idChapter);
+	@UseGuards(OptionalAuthGuard, PermissionsGuard)
+	getChapter(
+		@Param('idChapter') idChapter: string,
+		@CurrentUser() user?: CurrentUserDto,
+	) {
+		return this.chapterService.getChapter(
+			idChapter,
+			user?.maxWeightSensitiveContent,
+			user?.userId,
+		);
 	}
 
 	@Patch(':idChapter/reset')
@@ -128,8 +135,15 @@ export class ChapterController {
 	@Permissions(PermissionsEnum.CHAPTERS_VIEW)
 	@Throttle({ long: { limit: 100, ttl: 60000 } })
 	@ApiDocsGetChaptersBatch()
-	@UseGuards(OptionalAuthGuard)
-	getChaptersBatch(@Body() chapterIds: string[]) {
-		return this.chapterService.getChaptersBatch(chapterIds);
+	@UseGuards(OptionalAuthGuard, PermissionsGuard)
+	getChaptersBatch(
+		@Body() chapterIds: string[],
+		@CurrentUser() user?: CurrentUserDto,
+	) {
+		return this.chapterService.getChaptersBatch(
+			chapterIds,
+			user?.maxWeightSensitiveContent,
+			user?.userId,
+		);
 	}
 }

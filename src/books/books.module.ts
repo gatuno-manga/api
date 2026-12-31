@@ -22,6 +22,7 @@ import { I_CHAPTER_COMMENT_REPOSITORY } from './application/ports/chapter-commen
 import { I_CHAPTER_READ_REPOSITORY } from './application/ports/chapter-read-repository.interface';
 import { I_CHAPTER_REPOSITORY } from './application/ports/chapter-repository.interface';
 import { I_COVER_REPOSITORY } from './application/ports/cover-repository.interface';
+import { I_HTML_SANITIZER } from './application/ports/html-sanitizer.interface';
 import { I_PAGE_REPOSITORY } from './application/ports/page-repository.interface';
 import { I_SCAN_GROUP_REPOSITORY } from './application/ports/scan-group-repository.interface';
 import { I_SENSITIVE_CONTENT_REPOSITORY } from './application/ports/sensitive-content-repository.interface';
@@ -41,6 +42,7 @@ import { BookUploadService } from './application/services/book-upload.service';
 import { BooksService } from './application/services/books.service';
 import { ChapterCommentsService } from './application/services/chapter-comments.service';
 import { ChapterManagementService } from './application/services/chapter-management.service';
+import { ChapterTextSanitizerService } from './application/services/chapter-text-sanitizer.service';
 import { ChapterService } from './application/services/chapter.service';
 import { DownloadModule } from './application/services/download.module';
 import { ScanGroupService } from './application/services/scan-group.service';
@@ -76,6 +78,7 @@ import { ChapterSubscriber } from './infrastructure/database/subscribers/chapter
 import { BookInitEvents } from './infrastructure/events/book.init.events';
 import { BookScrapingEvents } from './infrastructure/events/book.scraping.events';
 import { FileDeletionEvents } from './infrastructure/events/file-deletion.events';
+import { EmptyChapterTextFilter } from './infrastructure/filters/empty-chapter-text.filter';
 import { InvalidBookListCursorFilter } from './infrastructure/filters/invalid-book-list-cursor.filter';
 import { BooksGateway } from './infrastructure/gateways/books.gateway';
 import { AdminTroubleshootingResolver } from './infrastructure/graphql/resolvers/admin-troubleshooting.resolver';
@@ -112,6 +115,7 @@ import { TextProcessingProcessor } from './infrastructure/jobs/text-processing.p
 import { BooksKafkaConsumer } from './infrastructure/messaging/books-kafka.consumer';
 import { BooksNotifier } from './infrastructure/notifiers/books.notifier';
 import { ContentUploadedListener } from './infrastructure/notifiers/content-uploaded.listener';
+import { SanitizeHtmlAdapter } from './infrastructure/sanitizers/sanitize-html.adapter';
 
 @Module({
 	imports: [
@@ -223,6 +227,8 @@ import { ContentUploadedListener } from './infrastructure/notifiers/content-uplo
 		// Global, so every REST or GraphQL caller of the book list answers a
 		// bad cursor with 400; it catches nothing else.
 		{ provide: APP_FILTER, useClass: InvalidBookListCursorFilter },
+		{ provide: APP_FILTER, useClass: EmptyChapterTextFilter },
+		{ provide: I_HTML_SANITIZER, useClass: SanitizeHtmlAdapter },
 		{ provide: I_BOOK_REPOSITORY, useClass: TypeOrmBookRepositoryAdapter },
 		{
 			provide: I_CHAPTER_REPOSITORY,
@@ -297,6 +303,7 @@ import { ContentUploadedListener } from './infrastructure/notifiers/content-uplo
 		ChapterCommentsSyncProvider,
 		BookQueryService,
 		ChapterManagementService,
+		ChapterTextSanitizerService,
 		BookRelationshipService,
 		BookUploadService,
 		BookDeletionService,

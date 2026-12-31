@@ -36,6 +36,7 @@ import { MetadataPageDto } from 'src/common/pagination/metadata-page.dto';
 import { PageDto } from 'src/common/pagination/page.dto';
 import { MediaUrlService } from 'src/common/services/media-url.service';
 import { v7 as uuidv7 } from 'uuid';
+import { ChapterService } from './chapter.service';
 
 export type ChapterCommentNode = {
 	id: string;
@@ -64,6 +65,7 @@ export class ChapterCommentsService {
 		@InjectQueue('text-processing-queue')
 		private readonly textProcessingQueue: Queue<QueueTextProcessingDto>,
 		private readonly mediaUrlService: MediaUrlService,
+		private readonly chapterService: ChapterService,
 	) {}
 
 	async listChapterComments(
@@ -73,7 +75,7 @@ export class ChapterCommentsService {
 	): Promise<
 		PageDto<ChapterCommentNode> | CursorPageDto<ChapterCommentNode>
 	> {
-		await this.ensureChapterExists(chapterId);
+		await this.ensureUserCanReadChapter(chapterId, viewer);
 
 		if (options.cursor) {
 			return new CursorPageDto([], null, false);
@@ -145,7 +147,7 @@ export class ChapterCommentsService {
 		dto: CreateChapterCommentDto,
 		user: CurrentUserDto,
 	): Promise<ChapterCommentNode> {
-		await this.ensureChapterExists(chapterId);
+		await this.ensureUserCanReadChapter(chapterId, user);
 		const userIdentity = await this.resolveUserIdentity(
 			user.userId,
 			user.username,
@@ -190,7 +192,7 @@ export class ChapterCommentsService {
 		dto: CreateChapterCommentDto,
 		user: CurrentUserDto,
 	): Promise<ChapterCommentNode> {
-		await this.ensureChapterExists(chapterId);
+		await this.ensureUserCanReadChapter(chapterId, user);
 		const userIdentity = await this.resolveUserIdentity(
 			user.userId,
 			user.username,
@@ -303,12 +305,21 @@ export class ChapterCommentsService {
 		return { message: 'Comment deleted successfully' };
 	}
 
-	private async ensureChapterExists(chapterId: string): Promise<void> {
+	private async ensureUserCanReadChapter(
+		chapterId: string,
+		user?: CurrentUserDto,
+	): Promise<void> {
 		const exists = await this.chapterRepository.exists(chapterId);
 
 		if (!exists) {
 			throw new NotFoundException('Chapter not found');
 		}
+
+		await this.chapterService.ensureUserCanReadChapter(
+			chapterId,
+			user?.maxWeightSensitiveContent,
+			user?.userId,
+		);
 	}
 
 	private assertCanManageComment(
