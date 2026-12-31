@@ -2,6 +2,7 @@ import { AppConfigModule } from '@app-config/app-config.module';
 import { AppConfigService } from '@app-config/app-config.service';
 import { Global, Logger, Module } from '@nestjs/common';
 import { Redis } from 'ioredis';
+import { redisRetryDelay } from './redis-retry';
 import { REDIS_CLIENT } from './redis.constants';
 import { RedisService } from './redis.service';
 
@@ -32,13 +33,7 @@ import { RedisService } from './redis.service';
 					// Retry Strategy
 					maxRetriesPerRequest: 3,
 					retryStrategy: (times: number) => {
-						if (times > 10) {
-							logger.error(
-								'Max retry attempts reached. Stopping reconnection.',
-							);
-							return null;
-						}
-						const delay = Math.min(times * 50, 2000);
+						const delay = redisRetryDelay(times);
 						logger.warn(
 							`Retrying connection in ${delay}ms (attempt ${times})`,
 						);
