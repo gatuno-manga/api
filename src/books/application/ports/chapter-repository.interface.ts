@@ -11,6 +11,12 @@ export interface ChapterNavigation {
 	totalChapters: number;
 }
 
+export interface SiteCount {
+	/** Host without `www.`; `null` when the chapter has no original URL. */
+	site: string | null;
+	count: number;
+}
+
 export interface IChapterRepository {
 	findById(
 		id: string,
@@ -54,6 +60,13 @@ export interface IChapterRepository {
 	create(data: Partial<Chapter>): Chapter;
 	createQueryBuilder(alias: string): unknown;
 	findStuckChapters(hours: number): Promise<Chapter[]>;
+	/** The chapters sent to the scraper and not answered yet, oldest first. */
+	findInProcess(
+		page: number,
+		limit: number,
+		site?: string,
+	): Promise<Chapter[]>;
+	countInProcessBySite(): Promise<SiteCount[]>;
 }
 
 export const I_CHAPTER_REPOSITORY = 'IChapterRepository';

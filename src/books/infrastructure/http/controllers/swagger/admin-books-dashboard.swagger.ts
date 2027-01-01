@@ -28,6 +28,20 @@ export function ApiDocsProcessBookDashboard() {
 	);
 }
 
+export function ApiDocsGetProcessingChapters() {
+	return applyDecorators(
+		ApiOperation({
+			summary: 'Get the chapters in process',
+			description:
+				'Retrieve the chapters sent to the scraper and not answered yet, oldest first, with the count of each site (Admin only)',
+		}),
+		ApiResponse({
+			status: 200,
+			description: 'Chapters in process retrieved successfully',
+		}),
+	);
+}
+
 export function ApiDocsGetQueueStats() {
 	return applyDecorators(
 		ApiOperation({
