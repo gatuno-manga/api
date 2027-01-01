@@ -65,6 +65,15 @@ export class LocalizedBiographyModel {
 	rank: number;
 }
 
+@ObjectType('CoverVariant')
+export class CoverVariantModel {
+	@Field(() => Int)
+	width: number;
+
+	@Field()
+	url: string;
+}
+
 @ObjectType('Cover')
 export class CoverModel {
 	@Field(() => ID)
@@ -75,6 +84,9 @@ export class CoverModel {
 
 	@Field()
 	thumbnailUrl: string;
+
+	@Field(() => [CoverVariantModel])
+	variants: CoverVariantModel[];
 
 	@Field()
 	isMain: boolean;

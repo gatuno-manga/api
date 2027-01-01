@@ -62,6 +62,26 @@ describe('Media Resolvers', () => {
 		);
 	});
 
+	it('CoverResolver should resolve the URL of each variant', () => {
+		const mockCover = {
+			variants: [
+				{ width: 300, url: 'ab/cover_w300.webp' },
+				{ width: 75, url: 'ab/cover_w75.webp' },
+			],
+		} as CoverModel;
+
+		const result = coverResolver.resolveVariants(mockCover);
+
+		expect(result).toEqual([
+			{ width: 300, url: 'http://s3.com/ab/cover_w300.webp' },
+			{ width: 75, url: 'http://s3.com/ab/cover_w75.webp' },
+		]);
+		expect(mediaUrlService.resolveUrl).toHaveBeenCalledWith(
+			'ab/cover_w75.webp',
+			StorageBucket.BOOKS,
+		);
+	});
+
 	it('PageResolver should resolve page paths', () => {
 		const mockPage = { path: 'path/to/page.jpg' } as PageModel;
 		const result = pageResolver.resolvePath(mockPage);
@@ -184,6 +204,30 @@ describe('BookResolver', () => {
 			expect(cover.url).toBe('ab/cover.webp');
 		},
 	);
+
+	it('should offer every size of the cover, and none while it has no variants', async () => {
+		(dataLoaderService.coversLoader.load as jest.Mock).mockResolvedValue([
+			{
+				id: 'cover-1',
+				url: 'ab/cover.webp',
+				variants: [
+					{ width: 300, path: 'ab/cover_w300.webp' },
+					{ width: 75, path: 'ab/cover_w75.webp' },
+				],
+			},
+			{ id: 'cover-2', url: 'ab/new.webp', variants: null },
+		]);
+
+		const covers = await resolver.getBookCovers({ id: '1' } as BookModel);
+
+		expect(covers.map((cover) => cover.variants)).toEqual([
+			[
+				{ width: 300, url: 'ab/cover_w300.webp' },
+				{ width: 75, url: 'ab/cover_w75.webp' },
+			],
+			[],
+		]);
+	});
 
 	it('should resolve the main cover URL in getBookCover', async () => {
 		const result = await resolver.getBookCover({
