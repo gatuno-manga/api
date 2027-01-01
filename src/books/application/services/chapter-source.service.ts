@@ -26,6 +26,18 @@ interface ScrapedFrom {
 	pages?: unknown[];
 }
 
+export interface RankedSource
+	extends Pick<
+		ChapterSource,
+		'url' | 'specificSelector' | 'failedAt' | 'triedAt'
+	> {
+	/** Null for a current source that was never recorded, as in older chapters. */
+	id: string | null;
+	priority: number;
+	isActive: boolean;
+	isCurrent: boolean;
+}
+
 interface KnownSource extends SourceCandidate {
 	source: ChapterSource | null;
 }
@@ -47,6 +59,28 @@ export class ChapterSourceService {
 
 	async forget(sources: ListedSource[]): Promise<void> {
 		await this.sourceRepository.remove(sources.map(({ id }) => id));
+	}
+
+	findByChapterId(chapterId: string): Promise<ChapterSource[]> {
+		return this.sourceRepository.findByChapterId(chapterId);
+	}
+
+	/** The current source, then the alternatives by the priority of their website. */
+	async rankSources(chapter: ScrapedFrom): Promise<RankedSource[]> {
+		const [current, ...alternatives] = await this.findCandidates(chapter);
+		alternatives.sort((a, b) => b.priority - a.priority);
+		// A chapter that a person uploaded has no current source.
+		const sources = [current, ...alternatives].filter(({ url }) => url);
+		return sources.map(({ source, url, priority, isActive, failedAt }) => ({
+			id: source?.id ?? null,
+			url,
+			specificSelector: source?.specificSelector ?? null,
+			priority,
+			isActive,
+			isCurrent: url === chapter.originalUrl,
+			failedAt,
+			triedAt: source?.triedAt ?? null,
+		}));
 	}
 
 	/** Keeps the pages that the websites list for the chapters of a book. */

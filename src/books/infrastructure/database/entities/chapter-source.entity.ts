@@ -39,4 +39,8 @@ export class ChapterSource {
 	/** Last failure since the chapter was last stored. */
 	@Column({ type: 'datetime', nullable: true })
 	failedAt: Date | null;
+
+	/** Last time its version was compared with the current one. */
+	@Column({ type: 'datetime', nullable: true })
+	triedAt: Date | null;
 }

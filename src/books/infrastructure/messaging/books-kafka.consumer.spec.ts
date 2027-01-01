@@ -8,6 +8,7 @@ import { I_PAGE_REPOSITORY } from '@books/application/ports/page-repository.inte
 import { BookContentUpdateService } from '@books/application/services/book-content-update.service';
 import { BookCreationService } from '@books/application/services/book-creation.service';
 import { ChapterSourceService } from '@books/application/services/chapter-source.service';
+import { ChapterUpgradeService } from '@books/application/services/chapter-upgrade.service';
 import { CoverSelectionService } from '@books/application/services/cover-selection.service';
 import { ScanGroupService } from '@books/application/services/scan-group.service';
 import { BookEvents } from '@books/domain/constants/events.constant';
@@ -50,6 +51,7 @@ describe('BooksKafkaConsumer', () => {
 		clearFailures: jest.fn(),
 	};
 	let coverSelectionServiceMock: { selectPreferred: jest.Mock };
+	let chapterUpgradeServiceMock: Record<'receivePages' | 'fail', jest.Mock>;
 	let bookContentUpdateServiceMock: { addScrapedChapters: jest.Mock };
 	let chapterRepositoryMock: Record<'updateLocked', jest.Mock>;
 	let commentRepositoryMock: Record<'findById' | 'update', jest.Mock>;
@@ -92,6 +94,10 @@ describe('BooksKafkaConsumer', () => {
 		};
 		scanGroupServiceMock = { creditChapters: jest.fn() };
 		coverSelectionServiceMock = { selectPreferred: jest.fn() };
+		chapterUpgradeServiceMock = {
+			receivePages: jest.fn(),
+			fail: jest.fn(),
+		};
 		bookContentUpdateServiceMock = { addScrapedChapters: jest.fn() };
 		chapterRepositoryMock = { updateLocked: jest.fn() };
 		commentRepositoryMock = { findById: jest.fn(), update: jest.fn() };
@@ -118,6 +124,10 @@ describe('BooksKafkaConsumer', () => {
 				{
 					provide: ChapterSourceService,
 					useValue: chapterSourceServiceMock,
+				},
+				{
+					provide: ChapterUpgradeService,
+					useValue: chapterUpgradeServiceMock,
 				},
 				// The real service: the chapter rules live in it.
 				ChapterScrapingSharedService,
@@ -545,6 +555,91 @@ describe('BooksKafkaConsumer', () => {
 			);
 		});
 	});
+
+	describe('another version of a chapter', () => {
+		const answer = { jobId: 'upgrade-u1', chapterId: 'chapter-1' };
+		const images = [{ path: 'processing/new-1.webp' }];
+
+		const expectUntouchedChapter = () => {
+			expect(pageEntityRepositoryMock.save).not.toHaveBeenCalled();
+			expect(pageEntityRepositoryMock.delete).not.toHaveBeenCalled();
+			expect(chapterEntityRepositoryMock.save).not.toHaveBeenCalled();
+			expect(chapterEntityRepositoryMock.update).not.toHaveBeenCalled();
+			// The request of the chapter itself may still be pending.
+			expect(redisClientMock.del).not.toHaveBeenCalled();
+		};
+
+		it('is kept to be compared, without changing the chapter', async () => {
+			await consumer.handleChapterScrapingCompleted([
+				kafkaMessage({ ...answer, images }),
+			]);
+
+			expect(chapterUpgradeServiceMock.receivePages).toHaveBeenCalledWith(
+				'u1',
+				images,
+			);
+			expectUntouchedChapter();
+		});
+
+		it('fails alone when the website does not deliver it', async () => {
+			await consumer.handleChapterScrapingFailed([
+				kafkaMessage({ ...answer, error: 'SCRAPE_FAILED' }),
+			]);
+
+			expect(chapterUpgradeServiceMock.fail).toHaveBeenCalledWith(
+				'u1',
+				'SCRAPE_FAILED',
+			);
+			expectUntouchedChapter();
+		});
+
+		it('does not stop the batch, nor follow the ordinary path, when it cannot be stored', async () => {
+			chapterUpgradeServiceMock.receivePages.mockRejectedValueOnce(
+				new Error('database is down'),
+			);
+
+			await consumer.handleChapterScrapingCompleted([
+				kafkaMessage({ ...answer, images }),
+				kafkaMessage({ ...answer, jobId: 'upgrade-u2', images }),
+			]);
+
+			expect(
+				chapterUpgradeServiceMock.receivePages,
+			).toHaveBeenCalledTimes(2);
+			expectUntouchedChapter();
+		});
+	});
+
+	// Kafka can deliver it again after an upgrade or an upload by hand.
+	it.each([
+		['no request is pending', null, false],
+		['another request is pending', 'chapter-chapter-1-2', false],
+		['its request is pending', 'chapter-chapter-1-1', true],
+	])(
+		'replaces the pages of a READY chapter only if they were asked for: %s',
+		async (_case, pendingJobId, isReplaced) => {
+			chapterEntityRepositoryMock.findOne.mockResolvedValue({
+				id: 'chapter-1',
+				scrapingStatus: ScrapingStatus.READY,
+			});
+			pageEntityRepositoryMock.find.mockResolvedValue([]);
+			redisClientMock.get.mockImplementation(async (key: string) =>
+				key.startsWith('lock:') ? pendingJobId : null,
+			);
+
+			await consumer.handleChapterScrapingCompleted([
+				kafkaMessage({
+					jobId: 'chapter-chapter-1-1',
+					chapterId: 'chapter-1',
+					images: ['processing/new-1.webp'],
+				}),
+			]);
+
+			expect(pageEntityRepositoryMock.save).toHaveBeenCalledTimes(
+				isReplaced ? 1 : 0,
+			);
+		},
+	);
 
 	describe('handleNewBookScrapingCompleted', () => {
 		const scrapedBook = {

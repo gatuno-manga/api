@@ -43,6 +43,7 @@ describe('TypeOrmStoredFileReferencesAdapter', () => {
 		['covers', '/api/data/books/capas/ab/1.webp', BOOKS],
 		['chapters', 'ab/1.webp', BOOKS],
 		['collections', 'ab/1.webp', BOOKS],
+		['chapter_upgrade_pages', 'ab/1.webp', BOOKS],
 		['user_images', 'ab/1.webp', USERS],
 	])(
 		'encontra a referência de %s gravada como %s',

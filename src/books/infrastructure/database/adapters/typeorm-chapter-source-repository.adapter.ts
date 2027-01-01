@@ -9,14 +9,15 @@ import { ChapterSource as DomainChapterSource } from '@books/domain/entities/cha
 import { ScrapingStatus } from '@books/domain/enums/scrapingStatus.enum';
 import { Book } from '@books/infrastructure/database/entities/book.entity';
 import { ChapterSource } from '@books/infrastructure/database/entities/chapter-source.entity';
-import {
-	Chapter,
-	SCAN_GROUPS_JOIN_TABLE,
-} from '@books/infrastructure/database/entities/chapter.entity';
+import { Chapter } from '@books/infrastructure/database/entities/chapter.entity';
 import { Page } from '@books/infrastructure/database/entities/page.entity';
+import {
+	changeChapterOrigin,
+	insertMissingSources,
+} from '@books/infrastructure/database/queries/chapter-origin.queries';
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { EntityManager, IsNull, Not, Repository } from 'typeorm';
+import { IsNull, Not, Repository } from 'typeorm';
 
 /** A replica may not have the rows that were just written. */
 const CURRENT_READ = 'force_master';
@@ -90,7 +91,7 @@ export class TypeOrmChapterSourceRepositoryAdapter
 
 	async add(sources: NewChapterSource[]): Promise<void> {
 		if (sources.length === 0) return;
-		await this.insertMissing(this.repository.manager, sources);
+		await insertMissingSources(this.repository.manager, sources);
 	}
 
 	async remove(ids: string[]): Promise<void> {
@@ -127,8 +128,7 @@ export class TypeOrmChapterSourceRepositoryAdapter
 		scanGroupIds,
 	}: SourceSwitch): Promise<boolean> {
 		return this.repository.manager.transaction(async (manager) => {
-			const chapters = manager.getRepository(Chapter);
-			const chapter = await chapters.findOne({
+			const chapter = await manager.getRepository(Chapter).findOne({
 				where: { id: chapterId },
 				loadEagerRelations: false,
 				lock: { mode: 'pessimistic_write' },
@@ -138,83 +138,12 @@ export class TypeOrmChapterSourceRepositoryAdapter
 				chapter.scrapingStatus !== ScrapingStatus.READY;
 			if (!canSwitch) return false;
 
-			const scanGroups = await chapters
-				.createQueryBuilder()
-				.relation(Chapter, 'scanGroups')
-				.of(chapterId)
-				.loadMany<{ id: string; name: string; url: string | null }>();
-			// A failure may have created the row before, with the URL alone.
-			await manager.getRepository(ChapterSource).upsert(
-				{
-					chapterId,
-					url: fromUrl,
-					specificSelector: chapter.specificSelector,
-					scanGroups: scanGroups.map(({ name, url }) => ({
-						name,
-						url,
-					})),
-				} as Parameters<Repository<ChapterSource>['upsert']>[0],
-				['chapterId', 'url'],
-			);
-			await chapters.update(chapterId, {
+			await changeChapterOrigin(manager, chapter, {
 				originalUrl: source.url,
 				specificSelector: source.specificSelector,
-			});
-			await this.changeCredits(
-				manager,
-				chapterId,
-				scanGroups.map(({ id }) => id),
 				scanGroupIds,
-			);
+			});
 			return true;
 		});
-	}
-
-	private async insertMissing(
-		manager: EntityManager,
-		sources: Partial<DomainChapterSource>[],
-	): Promise<void> {
-		await manager
-			.createQueryBuilder()
-			.insert()
-			.into(ChapterSource)
-			.values(sources as Partial<ChapterSource>[] as never)
-			.orIgnore()
-			.updateEntity(false)
-			.execute();
-	}
-
-	/**
-	 * Touches only whole keys: a DELETE by chapter also locks the gap around it,
-	 * and two chapters that change at the same time would deadlock on it.
-	 */
-	private async changeCredits(
-		manager: EntityManager,
-		chapterId: string,
-		previousIds: string[],
-		nextIds: string[],
-	): Promise<void> {
-		const removed = previousIds.filter((id) => !nextIds.includes(id));
-		if (removed.length > 0) {
-			await manager
-				.createQueryBuilder()
-				.delete()
-				.from(SCAN_GROUPS_JOIN_TABLE)
-				.where(
-					'chapterId = :chapterId AND scanGroupId IN (:...removed)',
-					{ chapterId, removed },
-				)
-				.execute();
-		}
-		const added = nextIds.filter((id) => !previousIds.includes(id));
-		if (added.length === 0) return;
-
-		await manager
-			.createQueryBuilder()
-			.insert()
-			.into(SCAN_GROUPS_JOIN_TABLE, ['chapterId', 'scanGroupId'])
-			.values(added.map((scanGroupId) => ({ chapterId, scanGroupId })))
-			.orIgnore()
-			.execute();
 	}
 }

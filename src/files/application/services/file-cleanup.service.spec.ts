@@ -1,5 +1,6 @@
 import { AppConfigService } from '@/infrastructure/app-config/app-config.service';
 import { Book } from '@books/infrastructure/database/entities/book.entity';
+import { ChapterUpgradePage } from '@books/infrastructure/database/entities/chapter-upgrade-page.entity';
 import { Chapter } from '@books/infrastructure/database/entities/chapter.entity';
 import { Cover } from '@books/infrastructure/database/entities/cover.entity';
 import { Page } from '@books/infrastructure/database/entities/page.entity';
@@ -18,6 +19,7 @@ describe('FileCleanupService (S3)', () => {
 	let mockCoverRepository: any;
 	let mockBookRepository: any;
 	let mockChapterRepository: any;
+	let mockUpgradePageRepository: any;
 	let mockConfigService: any;
 	let mockReferences: any;
 
@@ -61,6 +63,9 @@ describe('FileCleanupService (S3)', () => {
 			count: jest.fn().mockResolvedValue(0),
 			remove: jest.fn().mockResolvedValue(undefined),
 		};
+		mockUpgradePageRepository = {
+			find: jest.fn().mockResolvedValue([]),
+		};
 		mockConfigService = {
 			fileCleanup: { retentionDays: 10 },
 		};
@@ -95,6 +100,10 @@ describe('FileCleanupService (S3)', () => {
 				{
 					provide: getRepositoryToken(Chapter),
 					useValue: mockChapterRepository,
+				},
+				{
+					provide: getRepositoryToken(ChapterUpgradePage),
+					useValue: mockUpgradePageRepository,
 				},
 				{ provide: AppConfigService, useValue: mockConfigService },
 				{ provide: 'STORAGE_PORT', useValue: mockStoragePort },
@@ -523,5 +532,31 @@ describe('FileCleanupService (S3)', () => {
 			]),
 		);
 		expect(missing).toHaveLength(2);
+	});
+
+	it('apaga com o capítulo os arquivos das outras versões dele, uma vez cada', async () => {
+		mockChapterRepository.find
+			.mockResolvedValueOnce([{ id: 'c1', documentPath: null }])
+			.mockResolvedValue([]);
+		mockPageRepository.find.mockImplementation(
+			async ({ where }: { where: { chapter?: unknown } }) =>
+				where.chapter ? [{ path: 'ab/current.webp' }] : [],
+		);
+		mockUpgradePageRepository.find.mockResolvedValue([
+			{ path: 'ab/current.webp' },
+			{ path: 'ab/previous.webp' },
+		]);
+		mockStoragePort.exists.mockResolvedValue(true);
+		mockStoragePort.getStats.mockResolvedValue({
+			size: 1,
+			mtime: OLD,
+		} as never);
+
+		await service.cleanupOldDeletedFiles();
+
+		expect(mockStoragePort.delete.mock.calls.map(([key]) => key)).toEqual([
+			'ab/current.webp',
+			'ab/previous.webp',
+		]);
 	});
 });

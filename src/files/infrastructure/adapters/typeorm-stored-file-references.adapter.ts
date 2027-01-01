@@ -14,6 +14,8 @@ interface ReferenceColumn {
 	column: string;
 	/** Bucket of a path that has no bucket prefix. */
 	bucket: StorageBucket;
+	/** The rows that count, when not all of them do. */
+	condition?: string;
 }
 
 const PATH_COLUMNS: ReferenceColumn[] = [
@@ -21,6 +23,14 @@ const PATH_COLUMNS: ReferenceColumn[] = [
 	{ table: 'covers', column: 'url', bucket: StorageBucket.BOOKS },
 	{ table: 'chapters', column: 'documentPath', bucket: StorageBucket.BOOKS },
 	{ table: 'collections', column: 'coverUrl', bucket: StorageBucket.BOOKS },
+	{
+		table: 'chapter_upgrade_pages',
+		column: 'path',
+		bucket: StorageBucket.BOOKS,
+		// The closed ones are history: their files are the ones to delete.
+		condition:
+			"upgradeId IN (SELECT id FROM chapter_upgrades WHERE status <> 'closed')",
+	},
 	{ table: 'user_images', column: 'path', bucket: StorageBucket.USERS },
 ];
 
@@ -107,10 +117,10 @@ export class TypeOrmStoredFileReferencesAdapter
 		const found = new Set<string>();
 		const names = [...new Set(files.map(({ key }) => this.nameOf(key)))];
 
-		for (const { table, column, bucket } of PATH_COLUMNS) {
+		for (const { table, column, bucket, condition } of PATH_COLUMNS) {
 			// The prefixes of the older rows vary, so only the name is compared here.
 			const rows: { path: string }[] = await this.dataSource.query(
-				`/* force_master */ SELECT \`${column}\` AS path FROM \`${table}\` WHERE SUBSTRING_INDEX(SUBSTRING_INDEX(\`${column}\`, '/', -1), '.', 1) IN (?)`,
+				`/* force_master */ SELECT \`${column}\` AS path FROM \`${table}\` WHERE SUBSTRING_INDEX(SUBSTRING_INDEX(\`${column}\`, '/', -1), '.', 1) IN (?)${condition ? ` AND ${condition}` : ''}`,
 				[names],
 			);
 			for (const { path } of rows) {

@@ -22,6 +22,7 @@ import { I_CHAPTER_COMMENT_REPOSITORY } from './application/ports/chapter-commen
 import { I_CHAPTER_READ_REPOSITORY } from './application/ports/chapter-read-repository.interface';
 import { I_CHAPTER_REPOSITORY } from './application/ports/chapter-repository.interface';
 import { I_CHAPTER_SOURCE_REPOSITORY } from './application/ports/chapter-source-repository.interface';
+import { I_CHAPTER_UPGRADE_REPOSITORY } from './application/ports/chapter-upgrade-repository.interface';
 import { I_COVER_REPOSITORY } from './application/ports/cover-repository.interface';
 import { I_HTML_SANITIZER } from './application/ports/html-sanitizer.interface';
 import { I_PAGE_REPOSITORY } from './application/ports/page-repository.interface';
@@ -45,6 +46,7 @@ import { ChapterCommentsService } from './application/services/chapter-comments.
 import { ChapterManagementService } from './application/services/chapter-management.service';
 import { ChapterSourceService } from './application/services/chapter-source.service';
 import { ChapterTextSanitizerService } from './application/services/chapter-text-sanitizer.service';
+import { ChapterUpgradeService } from './application/services/chapter-upgrade.service';
 import { ChapterService } from './application/services/chapter.service';
 import { CoverSelectionService } from './application/services/cover-selection.service';
 import { DownloadModule } from './application/services/download.module';
@@ -59,6 +61,7 @@ import { TypeOrmChapterCommentRepositoryAdapter } from './infrastructure/databas
 import { TypeOrmChapterReadRepositoryAdapter } from './infrastructure/database/adapters/typeorm-chapter-read-repository.adapter';
 import { TypeOrmChapterRepositoryAdapter } from './infrastructure/database/adapters/typeorm-chapter-repository.adapter';
 import { TypeOrmChapterSourceRepositoryAdapter } from './infrastructure/database/adapters/typeorm-chapter-source-repository.adapter';
+import { TypeOrmChapterUpgradeRepositoryAdapter } from './infrastructure/database/adapters/typeorm-chapter-upgrade-repository.adapter';
 import { TypeOrmCoverRepositoryAdapter } from './infrastructure/database/adapters/typeorm-cover-repository.adapter';
 import { TypeOrmPageRepositoryAdapter } from './infrastructure/database/adapters/typeorm-page-repository.adapter';
 import { TypeOrmScanGroupRepositoryAdapter } from './infrastructure/database/adapters/typeorm-scan-group-repository.adapter';
@@ -73,6 +76,8 @@ import { Book } from './infrastructure/database/entities/book.entity';
 import { ChapterComment } from './infrastructure/database/entities/chapter-comment.entity';
 import { ChapterRead } from './infrastructure/database/entities/chapter-read.entity';
 import { ChapterSource } from './infrastructure/database/entities/chapter-source.entity';
+import { ChapterUpgradePage } from './infrastructure/database/entities/chapter-upgrade-page.entity';
+import { ChapterUpgrade } from './infrastructure/database/entities/chapter-upgrade.entity';
 import { Chapter } from './infrastructure/database/entities/chapter.entity';
 import { Cover } from './infrastructure/database/entities/cover.entity';
 import { Page } from './infrastructure/database/entities/page.entity';
@@ -83,6 +88,7 @@ import { ChapterSubscriber } from './infrastructure/database/subscribers/chapter
 import { BookInitEvents } from './infrastructure/events/book.init.events';
 import { BookScrapingEvents } from './infrastructure/events/book.scraping.events';
 import { FileDeletionEvents } from './infrastructure/events/file-deletion.events';
+import { ChapterUpgradeRefusedFilter } from './infrastructure/filters/chapter-upgrade-refused.filter';
 import { EmptyChapterTextFilter } from './infrastructure/filters/empty-chapter-text.filter';
 import { InvalidBookListCursorFilter } from './infrastructure/filters/invalid-book-list-cursor.filter';
 import { BooksGateway } from './infrastructure/gateways/books.gateway';
@@ -97,6 +103,7 @@ import { AdminBookRelationshipsController } from './infrastructure/http/controll
 import { AdminBooksDashboardController } from './infrastructure/http/controllers/admin-books-dashboard.controller';
 import { AdminBooksUploadController } from './infrastructure/http/controllers/admin-books-upload.controller';
 import { AdminBooksController } from './infrastructure/http/controllers/admin-books.controller';
+import { AdminChapterUpgradesController } from './infrastructure/http/controllers/admin-chapter-upgrades.controller';
 import { AdminSystemManagementController } from './infrastructure/http/controllers/admin-system-management.controller';
 import { AuthorsController } from './infrastructure/http/controllers/authors.controller';
 import { BooksController } from './infrastructure/http/controllers/books.controller';
@@ -110,6 +117,7 @@ import { BookUpdateJobService } from './infrastructure/jobs/book-update.service'
 import { ChapterScrapingJob } from './infrastructure/jobs/chapter-scraping.job';
 import { ChapterScrapingService } from './infrastructure/jobs/chapter-scraping.service';
 import { ChapterScrapingSharedService } from './infrastructure/jobs/chapter-scraping.shared';
+import { ChapterUpgradeCron } from './infrastructure/jobs/chapter-upgrade.cron';
 import { CoverImageProcessor } from './infrastructure/jobs/cover-image.processor';
 import { CoverImageService } from './infrastructure/jobs/cover-image.service';
 import { FixChapterProcessor } from './infrastructure/jobs/fix-chapter.processor';
@@ -150,6 +158,8 @@ import { SanitizeHtmlAdapter } from './infrastructure/sanitizers/sanitize-html.a
 			BookDescription,
 			ScanGroup,
 			ChapterSource,
+			ChapterUpgrade,
+			ChapterUpgradePage,
 		]),
 		forwardRef(() => AuthModule),
 		BullModule.registerQueue(
@@ -227,6 +237,7 @@ import { SanitizeHtmlAdapter } from './infrastructure/sanitizers/sanitize-html.a
 		AdminBooksUploadController,
 		AdminBooksDashboardController,
 		AdminSystemManagementController,
+		AdminChapterUpgradesController,
 		BooksKafkaConsumer,
 	],
 	providers: [
@@ -234,6 +245,7 @@ import { SanitizeHtmlAdapter } from './infrastructure/sanitizers/sanitize-html.a
 		// bad cursor with 400; it catches nothing else.
 		{ provide: APP_FILTER, useClass: InvalidBookListCursorFilter },
 		{ provide: APP_FILTER, useClass: EmptyChapterTextFilter },
+		{ provide: APP_FILTER, useClass: ChapterUpgradeRefusedFilter },
 		{ provide: I_HTML_SANITIZER, useClass: SanitizeHtmlAdapter },
 		{ provide: I_BOOK_REPOSITORY, useClass: TypeOrmBookRepositoryAdapter },
 		{
@@ -279,12 +291,18 @@ import { SanitizeHtmlAdapter } from './infrastructure/sanitizers/sanitize-html.a
 			useClass: TypeOrmChapterSourceRepositoryAdapter,
 		},
 		{
+			provide: I_CHAPTER_UPGRADE_REPOSITORY,
+			useClass: TypeOrmChapterUpgradeRepositoryAdapter,
+		},
+		{
 			provide: I_UNIT_OF_WORK,
 			useClass: TypeOrmUnitOfWorkAdapter,
 		},
 		BooksService,
 		ScanGroupService,
 		ChapterSourceService,
+		ChapterUpgradeService,
+		ChapterUpgradeCron,
 		CoverSelectionService,
 		BookScrapingEvents,
 		BookInitEvents,

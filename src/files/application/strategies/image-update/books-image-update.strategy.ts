@@ -1,5 +1,9 @@
 import { RedisService } from '@/infrastructure/redis/redis.service';
 import {
+	IChapterUpgradeRepository,
+	I_CHAPTER_UPGRADE_REPOSITORY,
+} from '@books/application/ports/chapter-upgrade-repository.interface';
+import {
 	ICoverRepository,
 	I_COVER_REPOSITORY,
 } from '@books/application/ports/cover-repository.interface';
@@ -23,6 +27,8 @@ export class BooksImageUpdateStrategy implements ImageUpdateStrategy {
 		private readonly pageRepository: IPageRepository,
 		@Inject(I_COVER_REPOSITORY)
 		private readonly coverRepository: ICoverRepository,
+		@Inject(I_CHAPTER_UPGRADE_REPOSITORY)
+		private readonly upgradeRepository: IChapterUpgradeRepository,
 		private readonly redisService: RedisService,
 	) {}
 
@@ -104,6 +110,7 @@ export class BooksImageUpdateStrategy implements ImageUpdateStrategy {
 		await Promise.all([
 			this.pageRepository.updateBatch(updates),
 			this.coverRepository.updateBatch(updates),
+			this.upgradeRepository.updatePages(updates),
 		]);
 	}
 }

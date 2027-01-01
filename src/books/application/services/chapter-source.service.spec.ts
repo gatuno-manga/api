@@ -131,6 +131,37 @@ describe('ChapterSourceService', () => {
 		});
 	});
 
+	describe('rankSources', () => {
+		it('lists the current source, then the others by the priority of their website', async () => {
+			Object.assign(priorities, { 'b.com': 1, 'c.com': 5 });
+			sourceRepository.findByChapterId.mockResolvedValue([
+				source('https://b.com/1'),
+				source('https://c.com/1'),
+			]);
+
+			const ranked = await service.rankSources(
+				chapterOf('https://a.com/1'),
+			);
+
+			expect(
+				ranked.map(({ id, url, isCurrent }) => [id, url, isCurrent]),
+			).toEqual([
+				[null, 'https://a.com/1', true],
+				['https://c.com/1', 'https://c.com/1', false],
+				['https://b.com/1', 'https://b.com/1', false],
+			]);
+		});
+
+		it('lists nothing for a chapter that a person uploaded', async () => {
+			expect(
+				await service.rankSources({
+					...chapterOf(''),
+					originalUrl: null,
+				}),
+			).toEqual([]);
+		});
+	});
+
 	describe('timeToWait', () => {
 		const newChapter = {
 			id: 'c1',
