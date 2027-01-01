@@ -34,8 +34,26 @@ describe('BookQueryService (Search Optimization)', () => {
 	let coverRepository: any;
 	let userAccessPolicyService: any;
 	let sensitiveContentRepository: any;
+	let queues: Record<string, any>;
 
 	beforeEach(async () => {
+		queues = Object.fromEntries(
+			[
+				'book-update-queue',
+				'chapter-scraping',
+				'cover-image-queue',
+				'fix-chapter-queue',
+				'text-processing-queue',
+			].map((name) => [
+				name,
+				{
+					name,
+					getJobCounts: jest.fn().mockResolvedValue({}),
+					getJobs: jest.fn().mockResolvedValue([]),
+				},
+			]),
+		);
+
 		sensitiveContentRepository = {
 			findByNames: jest.fn().mockResolvedValue([{ id: 'sc-gore' }]),
 			findAll: jest.fn().mockResolvedValue([
@@ -81,6 +99,12 @@ describe('BookQueryService (Search Optimization)', () => {
 
 		chapterRepository = {
 			findStuckChapters: jest.fn().mockResolvedValue([]),
+			findInProcess: jest.fn().mockResolvedValue([]),
+			countInProcessBySite: jest.fn().mockResolvedValue([
+				{ site: 'a.com', count: 30 },
+				{ site: 'b.com', count: 4 },
+				{ site: null, count: 1 },
+			]),
 		};
 
 		coverRepository = {
@@ -110,10 +134,10 @@ describe('BookQueryService (Search Optimization)', () => {
 					useValue: sensitiveContentRepository,
 				},
 				{ provide: SensitiveContentService, useValue: {} },
-				{ provide: getQueueToken('book-update-queue'), useValue: {} },
-				{ provide: getQueueToken('chapter-scraping'), useValue: {} },
-				{ provide: getQueueToken('cover-image-queue'), useValue: {} },
-				{ provide: getQueueToken('fix-chapter-queue'), useValue: {} },
+				...Object.entries(queues).map(([name, queue]) => ({
+					provide: getQueueToken(name),
+					useValue: queue,
+				})),
 			],
 		}).compile();
 
@@ -875,6 +899,57 @@ describe('BookQueryService (Search Optimization)', () => {
 			await expect(page('MTAw')).rejects.toThrow(
 				InvalidBookListCursorException,
 			);
+		});
+	});
+
+	describe('getProcessingChapters', () => {
+		it('should count every chapter in process, even the ones without a site', async () => {
+			const { metadata } = await service.getProcessingChapters({
+				page: 1,
+				limit: 10,
+			});
+
+			expect(metadata).toEqual({ page: 1, total: 35, lastPage: 4 });
+		});
+
+		it('should page over one site but keep offering the others', async () => {
+			const { metadata, sites } = await service.getProcessingChapters({
+				page: 2,
+				limit: 10,
+				site: 'a.com',
+			});
+
+			expect(chapterRepository.findInProcess).toHaveBeenCalledWith(
+				2,
+				10,
+				'a.com',
+			);
+			expect(metadata).toEqual({ page: 2, total: 30, lastPage: 3 });
+			expect(sites).toHaveLength(3);
+		});
+	});
+
+	describe('getQueueStats', () => {
+		it('should tell which chapter a text job is about, but not which comment', async () => {
+			const job = (id: string, source: string) => ({
+				id,
+				data: { entityId: `entity-${id}`, source },
+				getState: async () => 'active',
+			});
+			queues['text-processing-queue'].getJobs.mockResolvedValue([
+				job('1', 'CHAPTER'),
+				job('2', 'COMMENT'),
+			]);
+
+			const stats = await service.getQueueStats();
+
+			const texts = stats.find(
+				({ name }) => name === 'text-processing-queue',
+			);
+			expect(texts?.activeJobs).toEqual([
+				{ id: '1', bookId: null, chapterId: 'entity-1' },
+				{ id: '2', bookId: null, chapterId: null },
+			]);
 		});
 	});
 
