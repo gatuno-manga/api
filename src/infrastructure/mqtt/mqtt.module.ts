@@ -17,6 +17,9 @@ import { ClientsModule, Transport } from '@nestjs/microservices';
 						url: `mqtt://${appConfigService.nanomq.host}:${appConfigService.nanomq.port}`,
 						username: 'internal-system',
 						password: appConfigService.jwt.accessSecret,
+						// O mqtt.js desiste após uma recusa, mas o EMQX também recusa
+						// enquanto não consegue consultar a API.
+						reconnectOnConnackError: true,
 					},
 				}),
 				inject: [AppConfigService],
