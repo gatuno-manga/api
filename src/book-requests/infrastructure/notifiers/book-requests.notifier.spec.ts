@@ -1,5 +1,6 @@
 import { BookRequest } from '@/book-requests/domain/entities/book-request';
-import { of } from 'rxjs';
+import { Logger } from '@nestjs/common';
+import { of, throwError } from 'rxjs';
 import { BookRequestsNotifier } from './book-requests.notifier';
 
 describe('BookRequestsNotifier', () => {
@@ -60,4 +61,17 @@ describe('BookRequestsNotifier', () => {
 			);
 		},
 	);
+
+	it('should log a publish the broker did not receive', () => {
+		const logError = jest.spyOn(Logger.prototype, 'error');
+		mqttClient.emit.mockReturnValue(
+			throwError(() => new Error('Not authorized')),
+		);
+
+		notifier.handleRequestApproved(request);
+
+		expect(logError).toHaveBeenCalledWith(
+			'Failed to publish to users/reader-1/notifications: Not authorized',
+		);
+	});
 });

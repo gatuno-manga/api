@@ -23,7 +23,13 @@ export class BookRequestsNotifier {
 
 	private publish(topic: string, event: string, payload: unknown) {
 		try {
-			this.mqttClient.emit(topic, { event, payload });
+			this.mqttClient.emit(topic, { event, payload }).subscribe({
+				error: (error: unknown) => {
+					this.logger.error(
+						`Failed to publish to ${topic}: ${error instanceof Error ? error.message : String(error)}`,
+					);
+				},
+			});
 		} catch (error: unknown) {
 			this.logger.error(
 				`Exception when publishing to ${topic}: ${error instanceof Error ? error.message : String(error)}`,

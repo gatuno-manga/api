@@ -26,6 +26,16 @@ export class NotificationEvents {
 		private readonly mediaUrlService: MediaUrlService,
 	) {}
 
+	private publish(topic: string, event: string, payload: unknown) {
+		this.mqttClient.emit(topic, { event, payload }).subscribe({
+			error: (error: unknown) => {
+				this.logger.error(
+					`Failed to publish to ${topic}: ${error instanceof Error ? error.message : String(error)}`,
+				);
+			},
+		});
+	}
+
 	@OnEvent(BookEvents.NEW_CHAPTERS)
 	async handleNewChapters(payload: {
 		bookId: string;
@@ -64,15 +74,16 @@ export class NotificationEvents {
 				`[NOTIFICATION] Notifying user ${snapshot.userId} about ${payload.newChaptersCount} new chapters in book ${snapshot.bookId}`,
 			);
 
-			this.mqttClient.emit(`users/${snapshot.userId}/notifications`, {
-				event: 'book.new_chapters',
-				payload: {
+			this.publish(
+				`users/${snapshot.userId}/notifications`,
+				'book.new_chapters',
+				{
 					bookId: payload.bookId,
 					newChaptersCount: payload.newChaptersCount,
 					chapters: payload.chapters,
 					timestamp: new Date().toISOString(),
 				},
-			});
+			);
 
 			this.webPushService.notifyUser(snapshot.userId, {
 				title: bookTitle,
