@@ -18,6 +18,7 @@ import { TypeOrmUserImageRepositoryAdapter } from 'src/users/infrastructure/data
 import { UserImage } from 'src/users/infrastructure/database/entities/user-image.entity';
 import { User } from 'src/users/infrastructure/database/entities/user.entity';
 import { IFileCompressor } from './application/ports/file-compressor.interface';
+import { STORED_FILE_REFERENCES_PORT } from './application/ports/stored-file-references.port';
 import { FileCleanupService } from './application/services/file-cleanup.service';
 import { FilesService } from './application/services/files.service';
 import { ImageReprocessingService } from './application/services/image-reprocessing.service';
@@ -32,6 +33,7 @@ import { KafkaEventPublisherAdapter } from './infrastructure/adapters/kafka-even
 import { NoCompressionAdapter } from './infrastructure/adapters/no-compression.adapter';
 import { S3StorageAdapter } from './infrastructure/adapters/s3-storage.adapter';
 import { SharpAdapter } from './infrastructure/adapters/sharp.adapter';
+import { TypeOrmStoredFileReferencesAdapter } from './infrastructure/adapters/typeorm-stored-file-references.adapter';
 import { FileCleanupController } from './infrastructure/controllers/file-cleanup.controller';
 import { FilesController } from './infrastructure/controllers/files.controller';
 import { ImageBackfillController } from './infrastructure/controllers/image-backfill.controller';
@@ -69,6 +71,10 @@ import { ImageReprocessingCron } from './infrastructure/framework/image-reproces
 				users: UsersImageUpdateStrategy,
 			) => [books, users],
 			inject: [BooksImageUpdateStrategy, UsersImageUpdateStrategy],
+		},
+		{
+			provide: STORED_FILE_REFERENCES_PORT,
+			useClass: TypeOrmStoredFileReferencesAdapter,
 		},
 		{ provide: I_PAGE_REPOSITORY, useClass: TypeOrmPageRepositoryAdapter },
 		{

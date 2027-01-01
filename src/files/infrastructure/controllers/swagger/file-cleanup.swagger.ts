@@ -6,7 +6,7 @@ export function ApiDocsScanOrphans() {
 		ApiOperation({
 			summary: 'Scan for orphan files',
 			description:
-				'Find files that exist in filesystem but have no database reference (Admin only)',
+				'Find files older than the retention that have no database reference (Admin only)',
 		}),
 		ApiResponse({
 			status: 200,
@@ -25,7 +25,7 @@ export function ApiDocsCleanupOrphans() {
 		ApiOperation({
 			summary: 'Cleanup orphan files',
 			description:
-				'Delete orphan files from filesystem. Use dryRun=true to preview (Admin only)',
+				'Delete the orphan files that are older than the retention. Use dryRun=true to preview (Admin only)',
 		}),
 		ApiQuery({
 			name: 'dryRun',
@@ -52,7 +52,7 @@ export function ApiDocsCleanupOrphansImmediate() {
 		ApiOperation({
 			summary: 'Cleanup orphan files immediately',
 			description:
-				'Delete ALL orphan files immediately without dry run. USE WITH CAUTION! (Admin only)',
+				'Delete ALL orphan files older than the retention, without dry run. USE WITH CAUTION! (Admin only)',
 		}),
 		ApiResponse({
 			status: 200,

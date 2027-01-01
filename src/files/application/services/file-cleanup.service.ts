@@ -3,12 +3,29 @@ import { Book } from '@books/infrastructure/database/entities/book.entity';
 import { Chapter } from '@books/infrastructure/database/entities/chapter.entity';
 import { Cover } from '@books/infrastructure/database/entities/cover.entity';
 import { Page } from '@books/infrastructure/database/entities/page.entity';
+import { StorageBucket } from '@common/enum/storage-bucket.enum';
+import { toProcessedImagePath } from '@common/utils/image.utils';
+import { locateStoredFile, storedFileId } from '@common/utils/stored-file.util';
 import { StoragePort } from '@files/application/ports/storage.port';
+import {
+	STORED_FILE_REFERENCES_PORT,
+	StoredFileReferencesPort,
+} from '@files/application/ports/stored-file-references.port';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { In, LessThan, Repository } from 'typeorm';
+import {
+	FindOptionsOrder,
+	FindOptionsWhere,
+	In,
+	LessThan,
+	MoreThan,
+	Not,
+	Raw,
+	Repository,
+} from 'typeorm';
 
 export interface OrphanFile {
+	bucket: StorageBucket;
 	filename: string;
 	size: number;
 	lastModified: Date;
@@ -32,6 +49,23 @@ export interface CleanupReport {
 	dryRun: boolean;
 }
 
+const MEDIA_BUCKETS = [
+	StorageBucket.BOOKS,
+	StorageBucket.USERS,
+	StorageBucket.PROCESSING,
+];
+/** A text mentions a tall image by the name it has before the split. */
+const PART_SUFFIX = /_part\d+(?=\.\w+$)/;
+const ORPHAN_BATCH_SIZE = 1000;
+const MAX_ORPHANS = 10000;
+const DELETED_BATCH_SIZE = 500;
+const DELETE_CONCURRENCY = 20;
+
+interface DeletableRow {
+	id: string | number;
+	deletedAt: Date | null;
+}
+
 @Injectable()
 export class FileCleanupService {
 	private readonly logger = new Logger(FileCleanupService.name);
@@ -48,6 +82,8 @@ export class FileCleanupService {
 		private readonly chapterRepository: Repository<Chapter>,
 		private readonly appConfigService: AppConfigService,
 		@Inject('STORAGE_PORT') private readonly storagePort: StoragePort,
+		@Inject(STORED_FILE_REFERENCES_PORT)
+		private readonly references: StoredFileReferencesPort,
 	) {
 		this.retentionDays = this.appConfigService.fileCleanup.retentionDays;
 	}
@@ -64,11 +100,14 @@ export class FileCleanupService {
 		return error instanceof Error ? error.message : String(error);
 	}
 
+	/** Deletes the file of a page or cover from the bucket that holds it. */
 	async deleteFile(filePath: string): Promise<void> {
+		const file = locateStoredFile(filePath, StorageBucket.BOOKS);
+		if (!file) return;
+
 		try {
-			const fileKey = filePath.replace('/data/', '');
-			await this.storagePort.delete(fileKey);
-			this.logger.log(`File deleted from Storage: ${fileKey}`);
+			await this.storagePort.delete(file.key, file.bucket);
+			this.logger.log(`File deleted from Storage: ${storedFileId(file)}`);
 		} catch (error: unknown) {
 			this.logger.error(
 				`Error deleting file ${filePath} from Storage:`,
@@ -85,59 +124,18 @@ export class FileCleanupService {
 
 		try {
 			const orphanFiles: OrphanFile[] = [];
-			let fileBatch: { filename: string; size: number; mtime: Date }[] =
-				[];
-			const batchSize = 1000;
+			const keysInTexts = await this.references.findKeysInTexts();
 
-			const processBatch = async (batch: typeof fileBatch) => {
-				const pathsToSearch = batch.map((f) => `/data/${f.filename}`);
-
-				const pages = await this.pageRepository.find({
-					select: ['path'],
-					where: { path: In(pathsToSearch) },
-					withDeleted: true,
-				});
-
-				const covers = await this.coverRepository.find({
-					select: ['url'],
-					where: { url: In(pathsToSearch) },
-					withDeleted: true,
-				});
-
-				const foundPaths = new Set([
-					...pages.map((p) => p.path),
-					...covers.map((c) => c.url),
-				]);
-
-				for (const file of batch) {
-					const expectedPath = `/data/${file.filename}`;
-					if (!foundPaths.has(expectedPath)) {
-						orphanFiles.push({
-							filename: file.filename,
-							size: file.size,
-							lastModified: file.mtime,
-							reason: 'no_page_reference',
-						});
-					}
+			for await (const batch of this.oldStoredFiles()) {
+				orphanFiles.push(
+					...(await this.withoutReference(batch, keysInTexts)),
+				);
+				if (orphanFiles.length >= MAX_ORPHANS) {
+					this.logger.warn(
+						'Too many orphan files found, truncating list at 10k items for safety.',
+					);
+					break;
 				}
-			};
-
-			for await (const file of this.storagePort.listAllFiles()) {
-				fileBatch.push(file);
-				if (fileBatch.length >= batchSize) {
-					await processBatch(fileBatch);
-					fileBatch = [];
-					if (orphanFiles.length >= 10000) {
-						this.logger.warn(
-							'Too many orphan files found, truncating list at 10k items for safety.',
-						);
-						break;
-					}
-				}
-			}
-
-			if (fileBatch.length > 0 && orphanFiles.length < 10000) {
-				await processBatch(fileBatch);
 			}
 
 			this.logger.log(`Found ${orphanFiles.length} orphan files`);
@@ -146,6 +144,60 @@ export class FileCleanupService {
 			this.logger.error('Error scanning for orphan files:', error);
 			throw error;
 		}
+	}
+
+	/**
+	 * A recent file may belong to a scrape or an upload whose row is not written
+	 * yet, so only files older than the retention are candidates.
+	 */
+	private async *oldStoredFiles(): AsyncGenerator<OrphanFile[]> {
+		const cutoffDate = this.retentionCutoff();
+		let batch: OrphanFile[] = [];
+
+		for (const bucket of MEDIA_BUCKETS) {
+			for await (const file of this.storagePort.listAllFiles(bucket)) {
+				if (file.mtime >= cutoffDate) continue;
+				batch.push({
+					bucket,
+					filename: file.filename,
+					size: file.size,
+					lastModified: file.mtime,
+					reason: 'no_page_reference',
+				});
+				if (batch.length < ORPHAN_BATCH_SIZE) continue;
+				yield batch;
+				batch = [];
+			}
+		}
+		if (batch.length > 0) yield batch;
+	}
+
+	private async withoutReference(
+		files: OrphanFile[],
+		keysInTexts: Set<string>,
+	): Promise<OrphanFile[]> {
+		const unmentioned = files.filter(
+			({ filename }) =>
+				!keysInTexts.has(filename) &&
+				!keysInTexts.has(toProcessedImagePath(filename)) &&
+				!keysInTexts.has(filename.replace(PART_SUFFIX, '')),
+		);
+		const referenced = await this.references.findReferenced(
+			unmentioned.map(({ bucket, filename }) => ({
+				bucket,
+				key: filename,
+			})),
+		);
+		return unmentioned.filter(
+			({ bucket, filename }) =>
+				!referenced.has(storedFileId({ bucket, key: filename })),
+		);
+	}
+
+	private retentionCutoff(): Date {
+		const cutoffDate = new Date();
+		cutoffDate.setDate(cutoffDate.getDate() - this.retentionDays);
+		return cutoffDate;
 	}
 
 	async cleanupOrphanFiles(dryRun = true): Promise<CleanupReport> {
@@ -168,7 +220,7 @@ export class FileCleanupService {
 
 		for (const file of orphanFiles) {
 			try {
-				await this.storagePort.delete(file.filename);
+				await this.storagePort.delete(file.filename, file.bucket);
 				report.filesDeleted++;
 				report.spaceRecovered += file.size;
 				this.logger.log(`Deleted orphan file: ${file.filename}`);
@@ -214,9 +266,7 @@ export class FileCleanupService {
 
 				await Promise.all(
 					chunk.map(async (page) => {
-						const fileKey = page.path.replace('/data/', '');
-						const exists = await this.storagePort.exists(fileKey);
-						if (!exists) {
+						if (await this.isMissing(page.path)) {
 							missingFiles.push({
 								entityType: 'page',
 								entityId: page.id,
@@ -254,10 +304,7 @@ export class FileCleanupService {
 
 					await Promise.all(
 						chunk.map(async (cover) => {
-							const fileKey = cover.url.replace('/data/', '');
-							const exists =
-								await this.storagePort.exists(fileKey);
-							if (!exists) {
+							if (await this.isMissing(cover.url)) {
 								missingFiles.push({
 									entityType: 'cover',
 									entityId: cover.id,
@@ -278,13 +325,18 @@ export class FileCleanupService {
 		return missingFiles;
 	}
 
+	/** An external URL is not missing: the storage never had its file. */
+	private async isMissing(path: string): Promise<boolean> {
+		if (/^https?:/.test(path)) return false;
+		const file = locateStoredFile(path, StorageBucket.BOOKS);
+		if (!file) return true;
+		return !(await this.storagePort.exists(file.key, file.bucket));
+	}
+
 	async cleanupOldDeletedFiles(): Promise<CleanupReport> {
 		this.logger.log(
 			`Cleaning up files deleted more than ${this.retentionDays} days ago...`,
 		);
-
-		const cutoffDate = new Date();
-		cutoffDate.setDate(cutoffDate.getDate() - this.retentionDays);
 
 		const report: CleanupReport = {
 			totalFilesScanned: 0,
@@ -295,164 +347,32 @@ export class FileCleanupService {
 			dryRun: false,
 		};
 
-		const batchSize = 500;
-		const concurrency = 20;
+		await this.removeOldDeleted(
+			this.pageRepository,
+			'page',
+			report,
+			async (page) => [page.path],
+		);
+		await this.removeOldDeleted(
+			this.coverRepository,
+			'cover',
+			report,
+			(cover) => this.coverPaths([cover]),
+		);
+		await this.removeOldDeleted(
+			this.chapterRepository,
+			'chapter',
+			report,
+			(chapter) => this.chapterPaths([chapter]),
+		);
+		await this.removeOldDeleted(
+			this.bookRepository,
+			'book',
+			report,
+			(book) => this.bookPaths(book),
+		);
 
-		// Cleanup old pages
-		while (true) {
-			const oldPages = await this.pageRepository.find({
-				where: { deletedAt: LessThan(cutoffDate) },
-				withDeleted: true,
-				take: batchSize,
-			});
-
-			if (oldPages.length === 0) break;
-
-			report.totalFilesScanned += oldPages.length;
-
-			for (let i = 0; i < oldPages.length; i += concurrency) {
-				const chunk = oldPages.slice(i, i + concurrency);
-				await Promise.all(
-					chunk.map(async (page) => {
-						try {
-							const fileKey = page.path.replace('/data/', '');
-							let size = 0;
-							try {
-								const stats =
-									await this.storagePort.getStats(fileKey);
-								size = stats.size;
-							} catch {
-								// File may no longer exist in storage; size stays 0
-							}
-
-							let fileDeleted = false;
-							try {
-								await this.storagePort.delete(fileKey);
-								fileDeleted = true;
-							} catch {
-								// File already absent from storage — safe to remove DB record
-								fileDeleted = true;
-							}
-
-							if (fileDeleted) {
-								report.filesDeleted++;
-								report.spaceRecovered += size;
-								await this.pageRepository.remove(page);
-								this.logger.log(
-									`Deleted old page file and record: ${fileKey}`,
-								);
-							}
-						} catch (error: unknown) {
-							const errorMsg = `Failed to delete page ${page.id}: ${this.getErrorMessage(error)}`;
-							this.logger.error(errorMsg);
-							report.errors.push(errorMsg);
-						}
-					}),
-				);
-			}
-		}
-
-		// Cleanup old covers
-		while (true) {
-			const oldCovers = await this.coverRepository.find({
-				where: { deletedAt: LessThan(cutoffDate) },
-				withDeleted: true,
-				take: batchSize,
-			});
-
-			if (oldCovers.length === 0) break;
-
-			report.totalFilesScanned += oldCovers.length;
-
-			for (let i = 0; i < oldCovers.length; i += concurrency) {
-				const chunk = oldCovers.slice(i, i + concurrency);
-				await Promise.all(
-					chunk.map(async (cover) => {
-						try {
-							const fileKey = cover.url.replace('/data/', '');
-							let size = 0;
-							try {
-								const stats =
-									await this.storagePort.getStats(fileKey);
-								size = stats.size;
-							} catch {
-								// File may no longer exist in storage; size stays 0
-							}
-
-							let fileDeleted = false;
-							try {
-								await this.storagePort.delete(fileKey);
-								fileDeleted = true;
-							} catch {
-								// File already absent from storage — safe to remove DB record
-								fileDeleted = true;
-							}
-
-							if (fileDeleted) {
-								report.filesDeleted++;
-								report.spaceRecovered += size;
-								await this.coverRepository.remove(cover);
-								this.logger.log(
-									`Deleted old cover file and record: ${fileKey}`,
-								);
-							}
-						} catch (error: unknown) {
-							const errorMsg = `Failed to delete cover ${cover.id}: ${this.getErrorMessage(error)}`;
-							this.logger.error(errorMsg);
-							report.errors.push(errorMsg);
-						}
-					}),
-				);
-			}
-		}
-
-		// Cleanup old chapters
-		while (true) {
-			const oldChapters = await this.chapterRepository.find({
-				where: { deletedAt: LessThan(cutoffDate) },
-				withDeleted: true,
-				take: batchSize,
-			});
-			if (oldChapters.length === 0) break;
-
-			for (let i = 0; i < oldChapters.length; i += concurrency) {
-				const chunk = oldChapters.slice(i, i + concurrency);
-				await Promise.all(
-					chunk.map((c) =>
-						this.chapterRepository.remove(c).catch((e) => {
-							this.logger.error(
-								`Error removing old chapter ${c.id}: ${this.getErrorMessage(e)}`,
-							);
-						}),
-					),
-				);
-			}
-		}
-
-		// Cleanup old books
-		while (true) {
-			const oldBooks = await this.bookRepository.find({
-				where: { deletedAt: LessThan(cutoffDate) },
-				withDeleted: true,
-				take: batchSize,
-			});
-			if (oldBooks.length === 0) break;
-
-			for (let i = 0; i < oldBooks.length; i += concurrency) {
-				const chunk = oldBooks.slice(i, i + concurrency);
-				await Promise.all(
-					chunk.map((b) =>
-						this.bookRepository.remove(b).catch((e) => {
-							this.logger.error(
-								`Error removing old book ${b.id}: ${this.getErrorMessage(e)}`,
-							);
-						}),
-					),
-				);
-			}
-		}
-
-		// filesDeleted already tracks the number of DB records hard-deleted above.
+		// filesDeleted already tracks the number of files deleted above.
 		// orphanFilesFound is reserved for files found in storage without a DB reference
 		// (see cleanupOrphanFiles). Do NOT assign filesDeleted to orphanFilesFound here.
 
@@ -460,6 +380,154 @@ export class FileCleanupService {
 			`Cleanup completed: ${report.filesDeleted} files deleted, ${(report.spaceRecovered / 1024 / 1024).toFixed(2)} MB recovered`,
 		);
 		return report;
+	}
+
+	/**
+	 * Covers with the same source get the same file, even in different books, so
+	 * the file stays while another cover uses it. The older rows write the same
+	 * path in other ways, so only the name is compared in the database.
+	 */
+	private async coverPaths(covers: Cover[]): Promise<string[]> {
+		if (covers.length === 0) return [];
+		const others = await this.coverRepository.find({
+			select: { id: true, url: true },
+			where: {
+				url: Raw(
+					(column) =>
+						`SUBSTRING_INDEX(${column}, '/', -1) IN (:...names)`,
+					{ names: covers.map(({ url }) => url.split('/').pop()) },
+				),
+				id: Not(In(covers.map(({ id }) => id))),
+			},
+			withDeleted: true,
+			comment: 'force_master',
+		});
+		const inUse = new Set(others.map(({ url }) => this.fileIdOf(url)));
+		return covers
+			.filter(({ url }) => !inUse.has(this.fileIdOf(url)))
+			.flatMap(({ url, variants }) => [
+				url,
+				...(variants ?? []).map(({ path }) => path),
+			]);
+	}
+
+	private fileIdOf(path: string): string | null {
+		const file = locateStoredFile(path, StorageBucket.BOOKS);
+		return file && storedFileId(file);
+	}
+
+	/** The database deletes the pages of a chapter with it, in the trash or not. */
+	private async chapterPaths(chapters: Chapter[]): Promise<string[]> {
+		const pages = await this.pageRepository.find({
+			where: { chapter: { id: In(chapters.map(({ id }) => id)) } },
+			withDeleted: true,
+		});
+		const documents = chapters.flatMap(
+			({ documentPath }) => documentPath ?? [],
+		);
+		return [...documents, ...pages.map(({ path }) => path)];
+	}
+
+	/** The database deletes the covers and the chapters of a book with it. */
+	private async bookPaths({ id }: Book): Promise<string[]> {
+		const where = { book: { id } };
+		const covers = await this.coverRepository.find({
+			where,
+			withDeleted: true,
+		});
+		const chapters = await this.chapterRepository.find({
+			// Without the text of every chapter of the book.
+			select: { id: true, documentPath: true },
+			where,
+			withDeleted: true,
+		});
+		return [
+			...(await this.coverPaths(covers)),
+			...(await this.chapterPaths(chapters)),
+		];
+	}
+
+	/**
+	 * Removes the rows that left the trash period, with their files. The cursor
+	 * passes over a row that fails, which the next run tries again.
+	 */
+	private async removeOldDeleted<Row extends DeletableRow>(
+		repository: Repository<Row>,
+		entityType: string,
+		report: CleanupReport,
+		pathsOf: (row: Row) => Promise<string[]>,
+	): Promise<void> {
+		const cutoffDate = this.retentionCutoff();
+		let lastId: Row['id'] | undefined;
+
+		while (true) {
+			const rows = await repository.find({
+				where: {
+					deletedAt: LessThan(cutoffDate),
+					...(lastId === undefined ? {} : { id: MoreThan(lastId) }),
+				} as FindOptionsWhere<Row>,
+				order: { id: 'ASC' } as FindOptionsOrder<Row>,
+				withDeleted: true,
+				take: DELETED_BATCH_SIZE,
+			});
+			if (rows.length === 0) return;
+			lastId = rows[rows.length - 1].id;
+
+			for (let i = 0; i < rows.length; i += DELETE_CONCURRENCY) {
+				await Promise.all(
+					rows.slice(i, i + DELETE_CONCURRENCY).map(async (row) => {
+						const { id } = row;
+						try {
+							await this.assertRemovable(repository, id);
+							const paths = await pathsOf(row);
+							report.totalFilesScanned += paths.length;
+							for (const path of paths) {
+								await this.deleteStoredFile(path, report);
+							}
+							await repository.remove(row);
+						} catch (error: unknown) {
+							const errorMsg = `Failed to delete ${entityType} ${id}: ${this.getErrorMessage(error)}`;
+							this.logger.error(errorMsg);
+							report.errors.push(errorMsg);
+						}
+					}),
+				);
+			}
+		}
+	}
+
+	/**
+	 * A foreign key can refuse the removal, as for a book that is a favorite. The
+	 * row would then stay without its files, which do not come back.
+	 */
+	private async assertRemovable<Row extends DeletableRow>(
+		{ manager, target }: Repository<Row>,
+		id: Row['id'],
+	): Promise<void> {
+		const queryRunner = manager.connection.createQueryRunner();
+		try {
+			await queryRunner.startTransaction();
+			await queryRunner.manager.delete(target, id);
+		} finally {
+			if (queryRunner.isTransactionActive) {
+				await queryRunner.rollbackTransaction();
+			}
+			await queryRunner.release();
+		}
+	}
+
+	private async deleteStoredFile(
+		path: string,
+		report: CleanupReport,
+	): Promise<void> {
+		const file = locateStoredFile(path, StorageBucket.BOOKS);
+		if (!file) return;
+		if (!(await this.storagePort.exists(file.key, file.bucket))) return;
+
+		const stats = await this.storagePort.getStats(file.key, file.bucket);
+		await this.storagePort.delete(file.key, file.bucket);
+		report.filesDeleted++;
+		report.spaceRecovered += stats.size;
 	}
 
 	async getStorageStatistics(): Promise<{
@@ -479,9 +547,11 @@ export class FileCleanupService {
 		let totalSize = 0;
 		let fileCount = 0;
 
-		for await (const file of this.storagePort.listAllFiles()) {
-			totalSize += file.size;
-			fileCount++;
+		for (const bucket of MEDIA_BUCKETS) {
+			for await (const file of this.storagePort.listAllFiles(bucket)) {
+				totalSize += file.size;
+				fileCount++;
+			}
 		}
 
 		const pages = await this.pageRepository.count();
