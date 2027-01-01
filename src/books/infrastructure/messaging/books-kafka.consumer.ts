@@ -22,6 +22,7 @@ import {
 	ScrapedChapter,
 } from '@books/application/services/book-content-update.service';
 import { BookCreationService } from '@books/application/services/book-creation.service';
+import { CoverSelectionService } from '@books/application/services/cover-selection.service';
 import {
 	ScanGroupService,
 	ScrapedScanGroup,
@@ -153,6 +154,7 @@ export class BooksKafkaConsumer {
 		private readonly bookContentUpdateService: BookContentUpdateService,
 		private readonly bookCreationService: BookCreationService,
 		private readonly scanGroupService: ScanGroupService,
+		private readonly coverSelectionService: CoverSelectionService,
 		private readonly chapterScrapingShared: ChapterScrapingSharedService,
 		private readonly mediaUrlService: MediaUrlService,
 		private readonly redisService: RedisService,
@@ -323,6 +325,7 @@ export class BooksKafkaConsumer {
 					bookId,
 					chapters,
 					covers,
+					data.targetUrl || data.target_url,
 				);
 				this.logger.log(
 					`Sucesso ao atualizar conteúdo do livro ${bookId} (Job: ${jobId || 'N/A'}).`,
@@ -463,19 +466,7 @@ export class BooksKafkaConsumer {
 
 				const redis = this.redisService.getClient();
 
-				let originalUrls: string[] = [];
-				if (jobId) {
-					const cachedUrls = await redis.get(`job_covers:${jobId}`);
-					if (cachedUrls) {
-						try {
-							originalUrls = JSON.parse(cachedUrls);
-						} catch (e) {
-							this.logger.warn(
-								`Failed to parse job_covers:${jobId}`,
-							);
-						}
-					}
-				}
+				const originalUrls = await this.findCoverUrls(jobId);
 
 				for (let i = 0; i < results.length; i++) {
 					const resultItem = results[i];
@@ -510,7 +501,7 @@ export class BooksKafkaConsumer {
 					}
 
 					// Fallback based on order (dangerous if length mismatch or out of order)
-					if (!cover) {
+					if (!cover && !originalUrl) {
 						cover = processingCovers[i];
 					}
 
@@ -558,8 +549,21 @@ export class BooksKafkaConsumer {
 					}
 					cover.scrapingStatus = ScrapingStatus.READY;
 					cover.failureReportedAt = null;
-					await this.coverRepository.save(cover);
+					// Not the whole cover: a person may have selected another one
+					// since it was read.
+					await this.coverRepository.update(
+						{ id: cover.id },
+						{
+							url: cover.url,
+							metadata: cover.metadata,
+							variants: cover.variants,
+							scrapingStatus: cover.scrapingStatus,
+							failureReportedAt: cover.failureReportedAt,
+						},
+					);
 				}
+
+				await this.coverSelectionService.selectPreferred(bookId);
 
 				this.logger.log(
 					`Sucesso ao processar lote de capas para livro ${bookId}.`,
@@ -595,6 +599,21 @@ export class BooksKafkaConsumer {
 		}
 	}
 
+	/** The covers that a job asked for: another job may be working on the others. */
+	private async findCoverUrls(jobId?: string): Promise<string[]> {
+		if (!jobId) return [];
+		const cachedUrls = await this.redisService
+			.getClient()
+			.get(`job_covers:${jobId}`);
+		if (!cachedUrls) return [];
+		try {
+			return JSON.parse(cachedUrls);
+		} catch {
+			this.logger.warn(`Failed to parse job_covers:${jobId}`);
+			return [];
+		}
+	}
+
 	@EventPattern('scraping.covers.failed')
 	async handleCoversScrapingFailed(@Payload() messages: KafkaMessage[]) {
 		const messageArray = Array.isArray(messages) ? messages : [messages];
@@ -614,13 +633,23 @@ export class BooksKafkaConsumer {
 			if (!bookId) continue;
 
 			try {
-				await this.coverRepository.update(
-					{
-						book: { id: bookId } as Book,
-						scrapingStatus: ScrapingStatus.PROCESS,
-					},
-					{ scrapingStatus: ScrapingStatus.ERROR },
-				);
+				const pending = {
+					book: { id: bookId } as Book,
+					scrapingStatus: ScrapingStatus.PROCESS,
+				};
+				const urls = await this.findCoverUrls(jobId);
+				const failed =
+					urls.length > 0
+						? urls.map((originalUrl) => ({
+								...pending,
+								originalUrl,
+							}))
+						: [pending];
+				for (const criteria of failed) {
+					await this.coverRepository.update(criteria, {
+						scrapingStatus: ScrapingStatus.ERROR,
+					});
+				}
 			} catch (error) {
 				this.logger.error(
 					`Erro ao marcar erro em capas para livro ${bookId}: ${error instanceof Error ? error.message : String(error)}`,

@@ -26,6 +26,7 @@ import { ClientKafka } from '@nestjs/microservices';
 import { WebsiteService } from '@websites/application/services/website.service';
 import { normalizeUrl } from 'src/common/utils/url.utils';
 import { v7 as uuidv7 } from 'uuid';
+import { CoverSelectionService } from './cover-selection.service';
 import { ScanGroupService, ScrapedScanGroup } from './scan-group.service';
 
 export interface ScrapedChapter {
@@ -65,6 +66,7 @@ export class BookContentUpdateService implements OnModuleInit {
 		private readonly coverImageService: CoverImageService,
 		private readonly redisService: RedisService,
 		private readonly scanGroupService: ScanGroupService,
+		private readonly coverSelectionService: CoverSelectionService,
 	) {}
 
 	onModuleInit() {
@@ -307,7 +309,7 @@ export class BookContentUpdateService implements OnModuleInit {
 	public async syncCovers(
 		book: Book,
 		scrapedCovers: ScrapedCover[],
-		refererUrl: string,
+		sourceUrl: string,
 	): Promise<number> {
 		if (scrapedCovers.length === 0) {
 			return 0;
@@ -329,6 +331,7 @@ export class BookContentUpdateService implements OnModuleInit {
 					this.logger.debug(
 						`Cover already exists (URL match): ${scrapedCover.url}`,
 					);
+					await this.fillSourceUrl(book, normalizedUrl, sourceUrl);
 					continue;
 				}
 
@@ -336,10 +339,12 @@ export class BookContentUpdateService implements OnModuleInit {
 				Object.assign(cover, {
 					url: normalizedUrl,
 					originalUrl: normalizedUrl,
+					sourceUrl,
 					title:
 						scrapedCover.title || `Capa ${book.covers.length + 1}`,
 					index: book.covers.length,
 					selected: book.covers.length === 0,
+					autoSelected: book.covers.length === 0,
 					book: book,
 					scrapingStatus: ScrapingStatus.PROCESS,
 				});
@@ -351,7 +356,7 @@ export class BookContentUpdateService implements OnModuleInit {
 
 				await this.coverImageService.addCoverToQueue(
 					book.id,
-					refererUrl,
+					sourceUrl,
 					[{ url: normalizedUrl, title: savedCover.title }],
 				);
 
@@ -373,6 +378,21 @@ export class BookContentUpdateService implements OnModuleInit {
 		}
 
 		return newCoversCount;
+	}
+
+	/** The covers that are older than `sourceUrl` learn it from the next update. */
+	private async fillSourceUrl(
+		book: Book,
+		coverUrl: string,
+		sourceUrl: string,
+	): Promise<void> {
+		const cover = book.covers.find(
+			({ originalUrl }) =>
+				originalUrl && normalizeUrl(originalUrl) === coverUrl,
+		);
+		if (!cover || cover.sourceUrl) return;
+
+		await this.coverRepository.update({ id: cover.id }, { sourceUrl });
 	}
 
 	private emitUpdateEvents(
@@ -405,6 +425,7 @@ export class BookContentUpdateService implements OnModuleInit {
 		bookId: string,
 		scrapedChapters: ScrapedChapter[],
 		scrapedCovers: ScrapedCover[],
+		sourceUrl?: string,
 	): Promise<void> {
 		const book = await this.bookRepository.findById(
 			bookId,
@@ -417,7 +438,12 @@ export class BookContentUpdateService implements OnModuleInit {
 
 		await this.syncChapters(book, scrapedChapters);
 
-		await this.syncCovers(book, scrapedCovers, book.originalUrl?.[0] || '');
+		await this.syncCovers(
+			book,
+			scrapedCovers,
+			sourceUrl || book.originalUrl?.[0] || '',
+		);
+		await this.coverSelectionService.selectPreferred(bookId);
 
 		await this.scheduleNextScrape(book);
 

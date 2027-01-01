@@ -217,6 +217,28 @@ describe('BookUploadService', () => {
 		});
 	});
 
+	// Without it, the next update would show the cover of the preferred website.
+	it('makes an image uploaded over the shown cover the choice of a person', async () => {
+		const file = {
+			originalname: 'cover.jpg',
+			mimetype: 'image/jpeg',
+			size: 1024,
+			buffer: Buffer.from('test'),
+		} as Express.Multer.File;
+		coverRepository.findById.mockResolvedValue({
+			id: 'cover-1',
+			book: { id: 'book-1' },
+			selected: true,
+			autoSelected: true,
+		});
+
+		await service.replaceCoverImage('book-1', 'cover-1', file);
+
+		expect(coverRepository.save).toHaveBeenCalledWith(
+			expect.objectContaining({ selected: true, autoSelected: false }),
+		);
+	});
+
 	describe('uploadChapterPages', () => {
 		it('should upload chapter pages successfully', async () => {
 			// Arrange

@@ -12,6 +12,7 @@ import { ClientKafka } from '@nestjs/microservices';
 import { Test, TestingModule } from '@nestjs/testing';
 import { WebsiteService } from '@websites/application/services/website.service';
 import { BookContentUpdateService } from './book-content-update.service';
+import { CoverSelectionService } from './cover-selection.service';
 import { ScanGroupService } from './scan-group.service';
 
 describe('BookContentUpdateService', () => {
@@ -32,6 +33,7 @@ describe('BookContentUpdateService', () => {
 
 	const mockCoverRepository = {
 		save: jest.fn(),
+		update: jest.fn(),
 	};
 
 	const mockScraperClient = {
@@ -52,6 +54,7 @@ describe('BookContentUpdateService', () => {
 	};
 
 	const mockScanGroupService = { creditChapters: jest.fn() };
+	const mockCoverSelectionService = { selectPreferred: jest.fn() };
 
 	const mockRedisService = {
 		getClient: jest.fn().mockReturnValue({
@@ -77,6 +80,10 @@ describe('BookContentUpdateService', () => {
 				{ provide: CoverImageService, useValue: mockCoverImageService },
 				{ provide: RedisService, useValue: mockRedisService },
 				{ provide: ScanGroupService, useValue: mockScanGroupService },
+				{
+					provide: CoverSelectionService,
+					useValue: mockCoverSelectionService,
+				},
 			],
 		}).compile();
 
@@ -329,6 +336,117 @@ describe('BookContentUpdateService', () => {
 		).toBeLessThan(
 			mockScanGroupService.creditChapters.mock.invocationCallOrder[0],
 		);
+	});
+
+	it('downloads a cover with the page that listed it, not the first page of the book', async () => {
+		mockBookRepository.findById.mockResolvedValue({
+			id: 'book-1',
+			originalUrl: ['https://a.test/manga', 'https://b.test/manga'],
+			chapters: [],
+			covers: [],
+		});
+		mockCoverRepository.save.mockImplementation(async (cover) => cover);
+
+		await service.addScrapedChapters(
+			'book-1',
+			[],
+			[
+				{ url: 'https://cdn.test/cover.jpg' },
+				{ url: 'https://cdn.test/second.jpg' },
+			],
+			'https://b.test/manga',
+		);
+
+		const saved = mockCoverRepository.save.mock.calls.map(
+			([{ sourceUrl, selected, autoSelected }]) => ({
+				sourceUrl,
+				selected,
+				autoSelected,
+			}),
+		);
+		expect(saved).toEqual([
+			{
+				sourceUrl: 'https://b.test/manga',
+				selected: true,
+				autoSelected: true,
+			},
+			{
+				sourceUrl: 'https://b.test/manga',
+				selected: false,
+				autoSelected: false,
+			},
+		]);
+		expect(mockCoverImageService.addCoverToQueue).toHaveBeenCalledWith(
+			'book-1',
+			'https://b.test/manga',
+			[expect.objectContaining({ url: 'https://cdn.test/cover.jpg' })],
+		);
+	});
+
+	// A new priority of a website reaches the covers that are already stored.
+	it('chooses the cover at each update, even without new covers', async () => {
+		mockBookRepository.findById.mockResolvedValue({
+			id: 'book-1',
+			chapters: [],
+			covers: [],
+		});
+
+		await service.addScrapedChapters('book-1', [], []);
+
+		expect(mockCoverSelectionService.selectPreferred).toHaveBeenCalledWith(
+			'book-1',
+		);
+	});
+
+	it('learns the page of a cover that is older than this information', async () => {
+		mockBookRepository.findById.mockResolvedValue({
+			id: 'book-1',
+			originalUrl: ['https://a.test/manga', 'https://b.test/manga'],
+			chapters: [],
+			covers: [
+				{
+					id: 'old',
+					originalUrl: 'https://www.cdn.test/cover.jpg',
+					sourceUrl: null,
+				},
+			],
+		});
+
+		await service.addScrapedChapters(
+			'book-1',
+			[],
+			[{ url: 'https://cdn.test/cover.jpg' }],
+			'https://b.test/manga',
+		);
+
+		expect(mockCoverRepository.update).toHaveBeenCalledWith(
+			{ id: 'old' },
+			{ sourceUrl: 'https://b.test/manga' },
+		);
+	});
+
+	// The priority and the settings would change with the last website to answer.
+	it('keeps the page of a cover that another website also lists', async () => {
+		mockBookRepository.findById.mockResolvedValue({
+			id: 'book-1',
+			chapters: [],
+			covers: [
+				{
+					id: 'known',
+					originalUrl: 'https://cdn.test/cover.jpg',
+					sourceUrl: 'https://a.test/manga',
+				},
+			],
+		});
+
+		await service.addScrapedChapters(
+			'book-1',
+			[],
+			[{ url: 'https://cdn.test/cover.jpg' }],
+			'https://b.test/manga',
+		);
+
+		expect(mockCoverRepository.update).not.toHaveBeenCalled();
 	});
 
 	describe('scheduleNextScrape', () => {

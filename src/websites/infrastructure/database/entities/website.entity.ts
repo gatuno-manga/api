@@ -92,6 +92,10 @@ export class Website {
 	})
 	concurrencyLimit: number | null;
 
+	/** The cover of the website with the highest value is shown. */
+	@Column({ type: 'int', default: 0 })
+	coverPriority: number;
+
 	/**
 	 * Lista negra: URLs contendo estes termos serão ignoradas.
 	 * Ex: ['logo', 'icon', 'avatar', 'ads', 'banner']

@@ -23,6 +23,10 @@ describe('TypeOrmCoverRepositoryAdapter', () => {
 		delete: jest.fn(),
 		create: jest.fn().mockReturnValue({}),
 		createQueryBuilder: jest.fn().mockReturnValue(mockQueryBuilder),
+		manager: {
+			transaction: (work: (manager: unknown) => unknown) =>
+				work({ getRepository: () => mockRepository }),
+		},
 	};
 
 	beforeEach(async () => {
@@ -180,6 +184,98 @@ describe('TypeOrmCoverRepositoryAdapter', () => {
 		});
 	});
 
+	describe('choice of the cover', () => {
+		const rows = () => [
+			{ id: 'shown', selected: true, autoSelected: true },
+			{ id: 'other', selected: false, autoSelected: false },
+		];
+
+		/** Keeps the rows, with the two criteria that the choice uses. */
+		function keepRows() {
+			const covers = rows();
+			mockRepository.find.mockResolvedValue(covers);
+			mockRepository.update.mockImplementation(
+				async (criteria: any, data: object) => {
+					const isTarget = (id: string) =>
+						typeof criteria === 'string'
+							? id === criteria
+							: id !== criteria.id.value;
+					for (const cover of covers) {
+						if (isTarget(cover.id)) Object.assign(cover, data);
+					}
+				},
+			);
+			return covers;
+		}
+
+		it('shows one cover, as an automatic choice', async () => {
+			const covers = keepRows();
+
+			const id = await adapter.reselect('book-1', (all) => all[1]);
+
+			expect(id).toBe('other');
+			expect(covers).toEqual([
+				{ id: 'shown', selected: false, autoSelected: false },
+				{ id: 'other', selected: true, autoSelected: true },
+			]);
+			// Without the book, every other book would lose its cover.
+			expect(mockRepository.update).toHaveBeenCalledWith(
+				expect.objectContaining({ book: { id: 'book-1' } }),
+				{ selected: false, autoSelected: false },
+			);
+		});
+
+		// The next update would otherwise replace the cover that the person chose.
+		it('keeps the choice of a person when two covers are selected', async () => {
+			const covers = keepRows();
+			Object.assign(covers[1], { selected: true, autoSelected: false });
+
+			await adapter.reselect('book-1', (all) => all[1]);
+
+			expect(covers[0].selected).toBe(false);
+			expect(covers[1]).toMatchObject({
+				selected: true,
+				autoSelected: false,
+			});
+		});
+
+		// Without the lock, two choices at once leave two covers selected, or none.
+		it.each<[string, () => Promise<unknown>]>([
+			['reselect', () => adapter.reselect('book-1', (all) => all[1])],
+			['select', () => adapter.select('book-1', 'other')],
+		])('locks the covers of the book in %s', async (_name, choose) => {
+			keepRows();
+
+			await choose();
+
+			expect(mockRepository.find).toHaveBeenCalledWith(
+				expect.objectContaining({
+					where: { book: { id: 'book-1' } },
+					lock: { mode: 'pessimistic_write' },
+				}),
+			);
+		});
+
+		// Selecting the shown cover is how a person protects it.
+		it('makes the shown cover the choice of a person', async () => {
+			const covers = keepRows();
+
+			expect(await adapter.select('book-1', 'shown')).toBe(true);
+			expect(covers[0]).toEqual({
+				id: 'shown',
+				selected: true,
+				autoSelected: false,
+			});
+		});
+
+		it('changes nothing for a cover that the book does not have', async () => {
+			const covers = keepRows();
+
+			expect(await adapter.select('book-1', 'gone')).toBe(false);
+			expect(covers).toEqual(rows());
+		});
+	});
+
 	describe('save', () => {
 		it('stores that the failure of a reset cover can be reported again', async () => {
 			await adapter.save({
@@ -194,6 +290,20 @@ describe('TypeOrmCoverRepositoryAdapter', () => {
 					retries: 0,
 					failureReportedAt: null,
 				}),
+			);
+		});
+
+		it('stores the page of the cover and who chose it', async () => {
+			const origin = {
+				sourceUrl: 'https://b.test/manga',
+				autoSelected: false,
+			};
+
+			await adapter.save({ id: 'cover-1', ...origin } as DomainCover);
+
+			expect(mockRepository.update).toHaveBeenCalledWith(
+				'cover-1',
+				expect.objectContaining(origin),
 			);
 		});
 	});

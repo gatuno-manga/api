@@ -1,4 +1,5 @@
 import { extname } from 'node:path';
+import { findCoverPage } from '@books/application/dto/cover-book.dto';
 import { OrderCoversDto } from '@books/application/dto/order-covers.dto';
 import { ScrapeCoverDto } from '@books/application/dto/scrape-cover.dto';
 import { UpdateBookDto } from '@books/application/dto/update-book.dto';
@@ -235,11 +236,14 @@ export class BookUpdateService {
 					Object.assign(cover, {
 						url: img.url,
 						originalUrl: img.url,
+						sourceUrl: dto.cover && findCoverPage(dto.cover, img),
 						title:
 							img.title ||
 							`Capa ${bookForCovers.covers.length + index + 1}`,
 						index: bookForCovers.covers.length + index,
 						selected:
+							bookForCovers.covers.length === 0 && index === 0,
+						autoSelected:
 							bookForCovers.covers.length === 0 && index === 0,
 						book: bookForCovers,
 						scrapingStatus: ScrapingStatus.PROCESS,
@@ -283,19 +287,16 @@ export class BookUpdateService {
 	 * Seleciona uma capa específica para um livro
 	 */
 	async selectCover(idBook: string, idCover: string): Promise<void> {
-		const book = await this.bookRepository.findById(idBook, ['covers']);
+		const isSelected = await this.coverRepository.select(idBook, idCover);
 
-		if (!book) {
-			this.logger.warn(`Book with id ${idBook} not found`);
-			throw new NotFoundException(`Book with id ${idBook} not found`);
+		if (!isSelected) {
+			this.logger.warn(
+				`Cover with id ${idCover} not found for book ${idBook}`,
+			);
+			throw new NotFoundException(
+				`Cover with id ${idCover} not found for book ${idBook}`,
+			);
 		}
-
-		book.covers = book.covers.map((cover) => {
-			cover.selected = cover.id === idCover;
-			return cover;
-		});
-
-		await this.bookRepository.save(book);
 
 		// Emite evento de seleção de capa
 		this.eventEmitter.emit('cover.selected', {
@@ -474,7 +475,7 @@ export class BookUpdateService {
 
 		await this.coverImageService.addCoverToQueue(
 			idBook,
-			book.originalUrl?.[0] || '',
+			existingCover?.sourceUrl || book.originalUrl?.[0] || '',
 			[{ url: dto.url, title: 'Scraped Cover' }],
 		);
 
@@ -514,14 +515,23 @@ export class BookUpdateService {
 			}
 			await this.coverRepository.saveAll(coversToFix);
 
-			await this.coverImageService.addCoverToQueue(
-				idBook,
-				book.originalUrl?.[0] || '',
-				coversToFix.map((c) => ({
-					url: c.originalUrl || '',
-					title: c.title,
-				})),
-			);
+			const coversBySource = new Map<string, Cover[]>();
+			for (const cover of coversToFix) {
+				const sourceUrl =
+					cover.sourceUrl || book.originalUrl?.[0] || '';
+				const covers = coversBySource.get(sourceUrl) ?? [];
+				coversBySource.set(sourceUrl, [...covers, cover]);
+			}
+			for (const [sourceUrl, covers] of coversBySource) {
+				await this.coverImageService.addCoverToQueue(
+					idBook,
+					sourceUrl,
+					covers.map((c) => ({
+						url: c.originalUrl || '',
+						title: c.title,
+					})),
+				);
+			}
 		}
 	}
 
@@ -566,7 +576,7 @@ export class BookUpdateService {
 
 		await this.coverImageService.addCoverToQueue(
 			idBook,
-			book.originalUrl?.[0] || '',
+			cover.sourceUrl || book.originalUrl?.[0] || '',
 			[{ url: cover.originalUrl, title: cover.title }],
 		);
 	}

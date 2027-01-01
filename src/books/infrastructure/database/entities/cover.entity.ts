@@ -41,8 +41,16 @@ export class Cover {
 	@Column({ type: 'text', nullable: true })
 	originalUrl: string | null;
 
+	/** Page of the website that listed the cover. */
+	@Column({ type: 'text', nullable: true })
+	sourceUrl: string | null;
+
 	@Column({ default: false })
 	selected: boolean;
+
+	/** False when a person chose the cover, which then is never replaced. */
+	@Column({ default: false })
+	autoSelected: boolean;
 
 	@Column({
 		type: 'enum',

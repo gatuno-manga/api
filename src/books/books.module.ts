@@ -44,6 +44,7 @@ import { ChapterCommentsService } from './application/services/chapter-comments.
 import { ChapterManagementService } from './application/services/chapter-management.service';
 import { ChapterTextSanitizerService } from './application/services/chapter-text-sanitizer.service';
 import { ChapterService } from './application/services/chapter.service';
+import { CoverSelectionService } from './application/services/cover-selection.service';
 import { DownloadModule } from './application/services/download.module';
 import { ScanGroupService } from './application/services/scan-group.service';
 import { SensitiveContentService } from './application/services/sensitive-content.service';
@@ -274,6 +275,7 @@ import { SanitizeHtmlAdapter } from './infrastructure/sanitizers/sanitize-html.a
 		},
 		BooksService,
 		ScanGroupService,
+		CoverSelectionService,
 		BookScrapingEvents,
 		BookInitEvents,
 		ChapterService,

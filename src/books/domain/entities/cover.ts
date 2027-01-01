@@ -12,7 +12,11 @@ export class Cover {
 	variants: ImageVariant[] | null;
 	imageHash: string | null;
 	originalUrl: string | null;
+	/** Page of the website that listed the cover. */
+	sourceUrl: string | null;
 	selected: boolean;
+	/** False when a person chose the cover, which then is never replaced. */
+	autoSelected: boolean;
 	scrapingStatus: ScrapingStatus | null;
 	retries: number;
 	failureReportedAt?: Date | null;

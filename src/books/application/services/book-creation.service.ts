@@ -1,3 +1,4 @@
+import { findCoverPage } from '@books/application/dto/cover-book.dto';
 import { CreateBookDto } from '@books/application/dto/create-book.dto';
 import { CreateChapterDto } from '@books/application/dto/create-chapter.dto';
 import {
@@ -268,9 +269,11 @@ export class BookCreationService implements OnModuleInit {
 					Object.assign(cover, {
 						url: img.url, // Fast-track: usa a URL original imediatamente
 						originalUrl: img.url,
+						sourceUrl: dto.cover && findCoverPage(dto.cover, img),
 						title: img.title || `Capa ${index + 1}`,
 						index: index,
 						selected: index === 0,
+						autoSelected: index === 0,
 						book: savedBook,
 						scrapingStatus: ScrapingStatus.PROCESS,
 					});
