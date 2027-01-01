@@ -10,6 +10,7 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import { User } from '@users/infrastructure/database/entities/user.entity';
 import { UsersModule } from '@users/users.module';
 import { GetDashboardOverviewUseCase } from './application/use-cases/get-dashboard-overview.use-case';
+import { GetDashboardTagsUseCase } from './application/use-cases/get-dashboard-tags.use-case';
 import { DashboardController } from './infrastructure/controllers/dashboard.controller';
 import { TypeOrmDashboardAdapter } from './infrastructure/database/adapters/typeorm-dashboard.adapter';
 import { DashboardResolver } from './infrastructure/graphql/resolvers/dashboard.resolver';
@@ -31,6 +32,7 @@ import { DashboardResolver } from './infrastructure/graphql/resolvers/dashboard.
 	controllers: [DashboardController],
 	providers: [
 		GetDashboardOverviewUseCase,
+		GetDashboardTagsUseCase,
 		DashboardResolver,
 		{
 			provide: 'DashboardRepositoryPort',
