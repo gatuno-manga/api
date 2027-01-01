@@ -178,6 +178,33 @@ describe('AppConfigService', () => {
 		});
 	});
 
+	describe('web push links', () => {
+		it('should open the home page while the website has no page for them', () => {
+			expect(service.webPush).toMatchObject({
+				notificationsUrl: '/home',
+				bookRequestsUrl: '/home',
+				adminBookRequestsUrl: '/home',
+			});
+		});
+
+		it('should open the page set in the environment', () => {
+			const environment: Record<string, string> = {
+				WEB_PUSH_NOTIFICATIONS_URL: '/notifications',
+				WEB_PUSH_BOOK_REQUESTS_URL: '/requests',
+				WEB_PUSH_ADMIN_BOOK_REQUESTS_URL: '/dashboard/requests',
+			};
+			const configured = new AppConfigService({
+				get: (key: string) => environment[key],
+			} as never);
+
+			expect(configured.webPush).toMatchObject({
+				notificationsUrl: '/notifications',
+				bookRequestsUrl: '/requests',
+				adminBookRequestsUrl: '/dashboard/requests',
+			});
+		});
+	});
+
 	describe('android configuration', () => {
 		it('should return default android configuration from legacy variables', () => {
 			mockConfigService.get.mockImplementation((key) => {

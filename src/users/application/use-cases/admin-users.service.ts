@@ -1,3 +1,4 @@
+import { AppConfigService } from '@/infrastructure/app-config/app-config.service';
 import { MEILI_CLIENT } from '@/infrastructure/meilisearch/meilisearch.constants';
 import { PasswordEncryption } from '@encryption/password-encryption.provider';
 import {
@@ -58,6 +59,7 @@ export class AdminUsersService {
 		private readonly userPermissionsService: UserPermissionsService,
 		@Inject('MQTT_CLIENT') private readonly mqttClient: ClientProxy,
 		private readonly webPushService: WebPushService,
+		private readonly appConfigService: AppConfigService,
 	) {}
 
 	async search(query: string) {
@@ -611,7 +613,7 @@ export class AdminUsersService {
 		this.webPushService.notifyUser(user.id, {
 			title,
 			body: message,
-			url: '/notifications',
+			url: this.appConfigService.webPush.notificationsUrl,
 		});
 
 		return { success: true, message: 'Notification sent successfully' };
@@ -644,7 +646,7 @@ export class AdminUsersService {
 			this.webPushService.notifyUser(user.id, {
 				title,
 				body: message,
-				url: '/notifications',
+				url: this.appConfigService.webPush.notificationsUrl,
 			});
 		}
 

@@ -1,5 +1,6 @@
 import { BookRequestEvents } from '@/book-requests/domain/constants/events.constant';
 import { BookRequest } from '@/book-requests/domain/entities/book-request';
+import { AppConfigService } from '@/infrastructure/app-config/app-config.service';
 import { MqttTopics } from '@common/domain/constants/mqtt-topics.constant';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { OnEvent } from '@nestjs/event-emitter';
@@ -17,6 +18,7 @@ export class BookRequestsNotifier {
 		private readonly mqttClient: ClientProxy,
 		private readonly webPushService: WebPushService,
 		private readonly dataSource: DataSource,
+		private readonly appConfigService: AppConfigService,
 	) {}
 
 	private publish(topic: string, event: string, payload: unknown) {
@@ -54,7 +56,7 @@ export class BookRequestsNotifier {
 				this.webPushService.notifyUser(admin.id, {
 					title: 'Novo Pedido de Livro!',
 					body: `Um novo pedido foi sugerido para o livro "${request.body.proposition.info.title.toString()}".`,
-					url: '/admin/requests',
+					url: this.appConfigService.webPush.adminBookRequestsUrl,
 				}),
 			);
 
@@ -89,7 +91,7 @@ export class BookRequestsNotifier {
 		this.webPushService.notifyUser(userId, {
 			title: 'Pedido de Livro Aprovado!',
 			body: `Seu pedido para adicionar o livro "${title}" foi aprovado!`,
-			url: '/requests',
+			url: this.appConfigService.webPush.bookRequestsUrl,
 		});
 
 		// Atualiza o painel Admin
@@ -123,7 +125,7 @@ export class BookRequestsNotifier {
 		this.webPushService.notifyUser(userId, {
 			title: 'Pedido de Livro Rejeitado',
 			body: `Seu pedido para o livro "${title}" não pôde ser aprovado. Motivo: ${reason || 'Não informado'}`,
-			url: '/requests',
+			url: this.appConfigService.webPush.bookRequestsUrl,
 		});
 
 		// Atualiza o painel Admin

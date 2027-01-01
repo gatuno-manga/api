@@ -77,7 +77,7 @@ export class NotificationEvents {
 			this.webPushService.notifyUser(snapshot.userId, {
 				title: bookTitle,
 				body: `${payload.newChaptersCount} novo(s) capítulo(s) foram adicionados ao livro que você acompanha.`,
-				url: `/book/${payload.bookId}`,
+				url: `/books/${payload.bookId}`,
 				image: imageUrl,
 			});
 		}

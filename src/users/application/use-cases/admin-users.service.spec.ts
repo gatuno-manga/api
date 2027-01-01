@@ -1,3 +1,4 @@
+import { AppConfigService } from '@/infrastructure/app-config/app-config.service';
 import { MEILI_CLIENT } from '@/infrastructure/meilisearch/meilisearch.constants';
 import { PasswordEncryption } from '@encryption/password-encryption.provider';
 import { Test, type TestingModule } from '@nestjs/testing';
@@ -20,6 +21,7 @@ describe('AdminUsersService', () => {
 	let _roleRepository: jest.Mocked<Repository<Role>>;
 	let _userGroupRepository: jest.Mocked<Repository<UserGroup>>;
 	let accessPolicyRepository: jest.Mocked<Repository<AccessPolicy>>;
+	let webPushService: jest.Mocked<WebPushService>;
 	let meiliClient: any;
 
 	beforeEach(async () => {
@@ -109,6 +111,14 @@ describe('AdminUsersService', () => {
 						notifyUser: jest.fn(),
 					},
 				},
+				{
+					provide: AppConfigService,
+					useValue: {
+						webPush: {
+							notificationsUrl: '/configured-notifications',
+						},
+					},
+				},
 			],
 		}).compile();
 
@@ -117,6 +127,7 @@ describe('AdminUsersService', () => {
 		_roleRepository = module.get(getRepositoryToken(Role));
 		_userGroupRepository = module.get(getRepositoryToken(UserGroup));
 		accessPolicyRepository = module.get(getRepositoryToken(AccessPolicy));
+		webPushService = module.get(WebPushService);
 	});
 
 	describe('search', () => {
@@ -142,5 +153,32 @@ describe('AdminUsersService', () => {
 
 			expect(result).toEqual([]);
 		});
+	});
+
+	describe('admin messages', () => {
+		beforeEach(() => {
+			userRepository.findOne.mockResolvedValue({ id: 'user-1' } as User);
+			userRepository.find.mockResolvedValue([{ id: 'user-1' } as User]);
+		});
+
+		it.each([
+			['one user', () => service.sendNotification('user-1', 'T', 'M')],
+			[
+				'many users',
+				() => service.sendBulkNotification(['user-1'], 'T', 'M'),
+			],
+		])(
+			'should link the push sent to %s to the notifications page',
+			async (_recipients, send) => {
+				await send();
+
+				expect(webPushService.notifyUser).toHaveBeenCalledWith(
+					'user-1',
+					expect.objectContaining({
+						url: '/configured-notifications',
+					}),
+				);
+			},
+		);
 	});
 });
