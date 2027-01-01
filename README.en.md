@@ -193,6 +193,9 @@ EMQX starts using the renewed certificate in about 2 minutes, without a restart.
 | `VAPID_PUBLIC_KEY` | VAPID public key for Web Push (`npx web-push generate-vapid-keys`). | - |
 | `VAPID_PRIVATE_KEY` | VAPID private key for Web Push. | - |
 | `VAPID_SUBJECT` | VAPID contact, such as `mailto:admin@example.com`. | - |
+| `WEB_PUSH_NOTIFICATIONS_URL` | Website page opened by the push of an admin message. | `/home` |
+| `WEB_PUSH_BOOK_REQUESTS_URL` | Website page opened by the push of an answered book request. | `/home` |
+| `WEB_PUSH_ADMIN_BOOK_REQUESTS_URL` | Website page opened for admins by the push of a new book request. | `/home` |
 | `MEILI_MASTER_KEY` | Meilisearch master key. | - |
 | `MEILI_HOST` | Meilisearch URL. | `http://meilisearch:7700` |
 | `LOG_LEVEL` | Per-context log level rules, such as `context=AuthService;level=debug/context=*;level=info`. | `context=*;level=info` |

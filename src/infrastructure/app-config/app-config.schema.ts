@@ -205,4 +205,7 @@ export const validationSchema = Joi.object({
 	VAPID_PUBLIC_KEY: Joi.string().allow(''),
 	VAPID_PRIVATE_KEY: Joi.string().allow(''),
 	VAPID_SUBJECT: Joi.string().allow(''),
+	WEB_PUSH_NOTIFICATIONS_URL: Joi.string().allow(''),
+	WEB_PUSH_BOOK_REQUESTS_URL: Joi.string().allow(''),
+	WEB_PUSH_ADMIN_BOOK_REQUESTS_URL: Joi.string().allow(''),
 });

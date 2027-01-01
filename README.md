@@ -193,6 +193,9 @@ O EMQX passa a usar o certificado renovado em cerca de 2 minutos, sem reiniciar.
 | `VAPID_PUBLIC_KEY` | Chave pública VAPID do Web Push (`npx web-push generate-vapid-keys`). | - |
 | `VAPID_PRIVATE_KEY` | Chave privada VAPID do Web Push. | - |
 | `VAPID_SUBJECT` | Contato VAPID, como `mailto:admin@example.com`. | - |
+| `WEB_PUSH_NOTIFICATIONS_URL` | Página do site que o push de uma mensagem do admin abre. | `/home` |
+| `WEB_PUSH_BOOK_REQUESTS_URL` | Página do site que o push de um pedido de livro respondido abre. | `/home` |
+| `WEB_PUSH_ADMIN_BOOK_REQUESTS_URL` | Página do site que o push de um novo pedido de livro abre para os admins. | `/home` |
 | `MEILI_MASTER_KEY` | Chave mestra do Meilisearch. | - |
 | `MEILI_HOST` | URL do Meilisearch. | `http://meilisearch:7700` |
 | `LOG_LEVEL` | Regras de nível de log por contexto, como `context=AuthService;level=debug/context=*;level=info`. | `context=*;level=info` |

@@ -1,3 +1,4 @@
+import { AppConfigService } from '@/infrastructure/app-config/app-config.service';
 import { MEILI_CLIENT } from '@/infrastructure/meilisearch/meilisearch.constants';
 import { PasswordEncryption } from '@encryption/password-encryption.provider';
 import {
@@ -5,6 +6,7 @@ import {
 	ConflictException,
 	Inject,
 	Injectable,
+	Logger,
 	NotFoundException,
 } from '@nestjs/common';
 import { ClientProxy } from '@nestjs/microservices';
@@ -42,6 +44,8 @@ type AdminUsersCursorPayload = {
 
 @Injectable()
 export class AdminUsersService {
+	private readonly logger = new Logger(AdminUsersService.name);
+
 	constructor(
 		@InjectRepository(User)
 		private readonly userRepository: Repository<User>,
@@ -58,6 +62,7 @@ export class AdminUsersService {
 		private readonly userPermissionsService: UserPermissionsService,
 		@Inject('MQTT_CLIENT') private readonly mqttClient: ClientProxy,
 		private readonly webPushService: WebPushService,
+		private readonly appConfigService: AppConfigService,
 	) {}
 
 	async search(query: string) {
@@ -597,21 +602,18 @@ export class AdminUsersService {
 	async sendNotification(userId: string, title: string, message: string) {
 		const user = await this.getUserById(userId);
 
-		this.mqttClient.emit(`users/${user.id}/notifications`, {
-			event: 'system.alert',
-			payload: {
-				isTranslatable: false,
-				title,
-				message,
-				timestamp: new Date().toISOString(),
-				data: {},
-			},
+		this.publish(`users/${user.id}/notifications`, 'system.alert', {
+			isTranslatable: false,
+			title,
+			message,
+			timestamp: new Date().toISOString(),
+			data: {},
 		});
 
 		this.webPushService.notifyUser(user.id, {
 			title,
 			body: message,
-			url: '/notifications',
+			url: this.appConfigService.webPush.notificationsUrl,
 		});
 
 		return { success: true, message: 'Notification sent successfully' };
@@ -630,24 +632,31 @@ export class AdminUsersService {
 		const timestamp = new Date().toISOString();
 
 		for (const user of users) {
-			this.mqttClient.emit(`users/${user.id}/notifications`, {
-				event: 'system.alert',
-				payload: {
-					isTranslatable: false,
-					title,
-					message,
-					timestamp,
-					data: {},
-				},
+			this.publish(`users/${user.id}/notifications`, 'system.alert', {
+				isTranslatable: false,
+				title,
+				message,
+				timestamp,
+				data: {},
 			});
 
 			this.webPushService.notifyUser(user.id, {
 				title,
 				body: message,
-				url: '/notifications',
+				url: this.appConfigService.webPush.notificationsUrl,
 			});
 		}
 
 		return { success: true, count: users.length };
+	}
+
+	private publish(topic: string, event: string, payload: unknown) {
+		this.mqttClient.emit(topic, { event, payload }).subscribe({
+			error: (error: unknown) => {
+				this.logger.error(
+					`Failed to publish to ${topic}: ${error instanceof Error ? error.message : String(error)}`,
+				);
+			},
+		});
 	}
 }

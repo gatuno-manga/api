@@ -1,5 +1,7 @@
+import { AppConfigService } from '@/infrastructure/app-config/app-config.service';
 import { MEILI_CLIENT } from '@/infrastructure/meilisearch/meilisearch.constants';
 import { PasswordEncryption } from '@encryption/password-encryption.provider';
+import { Logger } from '@nestjs/common';
 import { Test, type TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
 import { AccessPolicyEffectEnum } from '@users/domain/enums/access-policy-effect.enum';
@@ -10,6 +12,7 @@ import { Role } from '@users/infrastructure/database/entities/role.entity';
 import { UserGroup } from '@users/infrastructure/database/entities/user-group.entity';
 import { User } from '@users/infrastructure/database/entities/user.entity';
 import { WebPushService } from '@users/infrastructure/web-push/web-push.service';
+import { of, throwError } from 'rxjs';
 import { Repository } from 'typeorm';
 import { UserPermissionsService } from '../services/user-permissions.service';
 import { AdminUsersService } from './admin-users.service';
@@ -20,6 +23,8 @@ describe('AdminUsersService', () => {
 	let _roleRepository: jest.Mocked<Repository<Role>>;
 	let _userGroupRepository: jest.Mocked<Repository<UserGroup>>;
 	let accessPolicyRepository: jest.Mocked<Repository<AccessPolicy>>;
+	let webPushService: jest.Mocked<WebPushService>;
+	const mqttClient = { emit: jest.fn() };
 	let meiliClient: any;
 
 	beforeEach(async () => {
@@ -99,14 +104,20 @@ describe('AdminUsersService', () => {
 				},
 				{
 					provide: 'MQTT_CLIENT',
-					useValue: {
-						emit: jest.fn(),
-					},
+					useValue: mqttClient,
 				},
 				{
 					provide: WebPushService,
 					useValue: {
 						notifyUser: jest.fn(),
+					},
+				},
+				{
+					provide: AppConfigService,
+					useValue: {
+						webPush: {
+							notificationsUrl: '/configured-notifications',
+						},
 					},
 				},
 			],
@@ -117,6 +128,7 @@ describe('AdminUsersService', () => {
 		_roleRepository = module.get(getRepositoryToken(Role));
 		_userGroupRepository = module.get(getRepositoryToken(UserGroup));
 		accessPolicyRepository = module.get(getRepositoryToken(AccessPolicy));
+		webPushService = module.get(WebPushService);
 	});
 
 	describe('search', () => {
@@ -142,5 +154,55 @@ describe('AdminUsersService', () => {
 
 			expect(result).toEqual([]);
 		});
+	});
+
+	describe('admin messages', () => {
+		beforeEach(() => {
+			userRepository.findOne.mockResolvedValue({ id: 'user-1' } as User);
+			userRepository.find.mockResolvedValue([{ id: 'user-1' } as User]);
+			mqttClient.emit.mockReturnValue(of(undefined));
+		});
+
+		afterEach(() => jest.restoreAllMocks());
+
+		const messages: [string, () => Promise<unknown>][] = [
+			['one user', () => service.sendNotification('user-1', 'T', 'M')],
+			[
+				'many users',
+				() => service.sendBulkNotification(['user-1'], 'T', 'M'),
+			],
+		];
+
+		it.each(messages)(
+			'should link the push sent to %s to the notifications page',
+			async (_recipients, send) => {
+				await send();
+
+				expect(webPushService.notifyUser).toHaveBeenCalledWith(
+					'user-1',
+					expect.objectContaining({
+						url: '/configured-notifications',
+					}),
+				);
+			},
+		);
+
+		it.each(messages)(
+			'should log a message to %s the broker did not receive',
+			async (_recipients, send) => {
+				const logError = jest
+					.spyOn(Logger.prototype, 'error')
+					.mockImplementation();
+				mqttClient.emit.mockReturnValue(
+					throwError(() => new Error('Not authorized')),
+				);
+
+				await send();
+
+				expect(logError).toHaveBeenCalledWith(
+					'Failed to publish to users/user-1/notifications: Not authorized',
+				);
+			},
+		);
 	});
 });

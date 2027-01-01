@@ -90,18 +90,30 @@ export class WebPushService implements OnModuleInit {
 
 		if (subscriptions.length === 0) return;
 
-		const finalPayload = {
-			icon: payload.icon || this.appConfigService.webPush.defaultIcon,
-			badge: payload.badge || this.appConfigService.webPush.defaultBadge,
-			vibrate: payload.vibrate || [100, 50, 100],
-			...payload,
-			data: {
-				url: payload.url, // Keep backward compatibility for frontend routing
-				...payload.data,
+		const { url, data, ...notification } = payload;
+		// The shape ngsw-worker.js of Angular reads. It follows only onActionClick;
+		// data.url is kept for clients that route by themselves.
+		const notificationPayload = JSON.stringify({
+			notification: {
+				...notification,
+				icon: payload.icon || this.appConfigService.webPush.defaultIcon,
+				badge:
+					payload.badge || this.appConfigService.webPush.defaultBadge,
+				vibrate: payload.vibrate || [100, 50, 100],
+				data: {
+					url,
+					...(url && {
+						onActionClick: {
+							default: {
+								operation: 'navigateLastFocusedOrOpen',
+								url,
+							},
+						},
+					}),
+					...data,
+				},
 			},
-		};
-
-		const notificationPayload = JSON.stringify(finalPayload);
+		});
 
 		const sendPromises = subscriptions.map(async (sub) => {
 			try {
