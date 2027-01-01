@@ -9,7 +9,9 @@ import {
 	BookChaptersCursorPageDto,
 } from '@books/application/dto/book-chapters-cursor-page.dto';
 import { BookPageOptionsDto } from '@books/application/dto/book-page-options.dto';
+import { ProcessingChaptersOptionsDto } from '@books/application/dto/processing-chapters-options.dto';
 import { QueueCoverProcessorDto } from '@books/application/dto/queue-cover-processor.dto';
+import { QueueTextProcessingDto } from '@books/application/dto/queue-text-processing.dto';
 import {
 	IAuthorRepository,
 	I_AUTHOR_REPOSITORY,
@@ -84,6 +86,7 @@ import { CursorPageDto } from 'src/common/pagination/cursor-page.dto';
 import { MetadataPageDto } from 'src/common/pagination/metadata-page.dto';
 import { PageDto } from 'src/common/pagination/page.dto';
 import { MediaUrlService } from 'src/common/services/media-url.service';
+import { toWebsiteHost } from 'src/common/utils/url.utils';
 import { UserAccessPolicyService } from 'src/users/application/use-cases/user-access-policy.service';
 import { SensitiveContentService } from './sensitive-content.service';
 
@@ -114,6 +117,10 @@ type CursorQuery = {
 	lang?: string;
 	limit: number;
 };
+
+type QueueJobData = Partial<
+	{ bookId: string; chapterId: string } & QueueTextProcessingDto
+>;
 
 type BookListItem = Omit<Book, 'covers'> & {
 	cover: string | null;
@@ -150,6 +157,8 @@ export class BookQueryService {
 		private readonly coverImageQueue: Queue<QueueCoverProcessorDto>,
 		@InjectQueue('fix-chapter-queue')
 		private readonly fixChapterQueue: Queue<{ chapterId: string }>,
+		@InjectQueue('text-processing-queue')
+		private readonly textProcessingQueue: Queue<QueueTextProcessingDto>,
 		private readonly userAccessPolicyService: UserAccessPolicyService,
 		@Inject(MEILI_CLIENT)
 		private readonly meiliClient: Meilisearch,
@@ -787,6 +796,41 @@ export class BookQueryService {
 		return { books, totalChapters: 0, processingChapters: 0 };
 	}
 
+	/** The chapters that wait for the scraper, which no queue of the API holds. */
+	async getProcessingChapters({
+		page,
+		limit,
+		site,
+	}: ProcessingChaptersOptionsDto) {
+		const [chapters, counts] = await Promise.all([
+			this.chapterRepository.findInProcess(page, limit, site),
+			this.chapterRepository.countInProcessBySite(),
+		]);
+		const total = counts
+			.filter((item) => !site || item.site === site)
+			.reduce((sum, { count }) => sum + count, 0);
+
+		return {
+			data: chapters.map(
+				({ id, title, index, originalUrl, updatedAt, book }) => ({
+					id,
+					title,
+					index: Number(index),
+					bookId: book.id,
+					bookTitle: book.title,
+					site: originalUrl ? toWebsiteHost(originalUrl) : null,
+					updatedAt,
+				}),
+			),
+			metadata: {
+				page,
+				total,
+				lastPage: Math.ceil(total / limit) || 1,
+			},
+			sites: counts,
+		};
+	}
+
 	async getDashboardOverview() {
 		const [books, chapters, pages, tags, _authors, _sensitiveContent] =
 			await Promise.all([
@@ -820,20 +864,19 @@ export class BookQueryService {
 			]);
 
 			const jobsWithState = await Promise.all(
-				(jobs as Job<{ bookId?: string; chapterId?: string }>[]).map(
-					async (job) => ({
-						job,
-						state: await job.getState(),
-					}),
-				),
+				(jobs as Job<QueueJobData>[]).map(async (job) => ({
+					job,
+					state: await job.getState(),
+				})),
 			);
 
-			const mapJob = (j: {
-				job: Job<{ bookId?: string; chapterId?: string }>;
-			}) => ({
-				id: j.job.id,
-				bookId: j.job.data?.bookId || null,
-				chapterId: j.job.data?.chapterId || null,
+			const mapJob = ({ job }: { job: Job<QueueJobData> }) => ({
+				id: job.id,
+				bookId: job.data?.bookId || null,
+				chapterId:
+					job.data?.chapterId ||
+					(job.data?.source === 'CHAPTER' && job.data.entityId) ||
+					null,
 			});
 
 			return {
@@ -864,6 +907,7 @@ export class BookQueryService {
 			getStats(this.chapterScrapingQueue),
 			getStats(this.coverImageQueue),
 			getStats(this.fixChapterQueue),
+			getStats(this.textProcessingQueue),
 		]);
 	}
 

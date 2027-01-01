@@ -271,6 +271,10 @@ export class BookResolver {
 			thumbnailUrl:
 				findSmallestVariantFrom(cover.variants, LIST_COVER_WIDTH)
 					?.path ?? cover.url,
+			variants: (cover.variants ?? []).map(({ width, path }) => ({
+				width,
+				url: path,
+			})),
 			isMain: cover.selected,
 			metadata: cover.metadata as ImageMetadataModel,
 		}));

@@ -1,9 +1,11 @@
 import {
 	ChapterNavigation,
 	IChapterRepository,
+	SiteCount,
 } from '@books/application/ports/chapter-repository.interface';
 import { DEFAULT_LANGUAGE_CODE } from '@books/domain/constants/chapter.constants';
 import { Chapter as DomainChapter } from '@books/domain/entities/chapter';
+import { ScrapingStatus } from '@books/domain/enums/scrapingStatus.enum';
 import {
 	ChapterCriteria,
 	ChapterQueryOptions,
@@ -18,6 +20,9 @@ import {
 	In,
 	Repository,
 } from 'typeorm';
+
+/** Same host that the websites are registered with: see `toWebsiteHost`. */
+const SITE_SQL = `TRIM(LEADING 'www.' FROM SUBSTRING_INDEX(SUBSTRING_INDEX(SUBSTRING_INDEX(chapter.originalUrl, '/', 3), '/', -1), ':', 1))`;
 
 @Injectable()
 export class TypeOrmChapterRepositoryAdapter implements IChapterRepository {
@@ -401,5 +406,48 @@ export class TypeOrmChapterRepositoryAdapter implements IChapterRepository {
 			Object.assign(result, c);
 			return result;
 		});
+	}
+
+	async findInProcess(
+		page: number,
+		limit: number,
+		site?: string,
+	): Promise<DomainChapter[]> {
+		const queryBuilder = this.inProcessQuery()
+			.select([
+				'chapter.id',
+				'chapter.title',
+				'chapter.index',
+				'chapter.originalUrl',
+				'chapter.updatedAt',
+				'book.id',
+				'book.title',
+			])
+			.orderBy('chapter.updatedAt', 'ASC')
+			.addOrderBy('chapter.id', 'ASC')
+			.offset((page - 1) * limit)
+			.limit(limit);
+		if (site) queryBuilder.andWhere(`${SITE_SQL} = :site`, { site });
+
+		return (await queryBuilder.getMany()) as unknown as DomainChapter[];
+	}
+
+	async countInProcessBySite(): Promise<SiteCount[]> {
+		const rows = await this.inProcessQuery()
+			.select(SITE_SQL, 'site')
+			.addSelect('COUNT(chapter.id)', 'count')
+			.groupBy('site')
+			.orderBy('count', 'DESC')
+			.getRawMany<{ site: string | null; count: string }>();
+		return rows.map(({ site, count }) => ({ site, count: Number(count) }));
+	}
+
+	private inProcessQuery() {
+		return this.repository
+			.createQueryBuilder('chapter')
+			.innerJoin('chapter.book', 'book')
+			.where('chapter.scrapingStatus = :status', {
+				status: ScrapingStatus.PROCESS,
+			});
 	}
 }

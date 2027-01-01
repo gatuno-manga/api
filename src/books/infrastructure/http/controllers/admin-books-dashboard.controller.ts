@@ -1,3 +1,4 @@
+import { ProcessingChaptersOptionsDto } from '@books/application/dto/processing-chapters-options.dto';
 import { BooksService } from '@books/application/services/books.service';
 import { CacheInterceptor, CacheTTL } from '@nestjs/cache-manager';
 import {
@@ -18,6 +19,7 @@ import { PermissionsEnum } from 'src/users/domain/enums/permissions.enum';
 import {
 	ApiDocsDashboard,
 	ApiDocsGetBooksWithCoverIssues,
+	ApiDocsGetProcessingChapters,
 	ApiDocsGetQueueStats,
 	ApiDocsGetStuckEntities,
 	ApiDocsProcessBookDashboard,
@@ -44,6 +46,13 @@ export class AdminBooksDashboardController {
 	@ApiDocsProcessBookDashboard()
 	processBookDashboard() {
 		return this.booksService.getProcessBook();
+	}
+
+	@Get('dashboard/processing-chapters')
+	@Permissions(PermissionsEnum.BOOKS_DASHBOARD_VIEW)
+	@ApiDocsGetProcessingChapters()
+	getProcessingChapters(@Query() options: ProcessingChaptersOptionsDto) {
+		return this.booksService.getProcessingChapters(options);
 	}
 
 	@Get('dashboard/queue-stats')

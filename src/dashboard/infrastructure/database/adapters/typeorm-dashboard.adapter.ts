@@ -5,7 +5,10 @@ import {
 import {
 	DashboardRepositoryPort,
 	DashboardStats,
+	NameCount,
 } from '@/dashboard/application/ports/dashboard-repository.port';
+import { BookPageOptionsDto } from '@books/application/dto/book-page-options.dto';
+import { SensitiveContentFilterStrategy } from '@books/application/strategies/sensitive-content-filter.strategy';
 import { Author } from '@books/infrastructure/database/entities/author.entity';
 import { Book } from '@books/infrastructure/database/entities/book.entity';
 import { Chapter } from '@books/infrastructure/database/entities/chapter.entity';
@@ -28,6 +31,11 @@ interface RawNameCount {
 	name: string;
 	count: string;
 }
+
+/** The name that the book filters give to the books without sensitive content. */
+const SAFE_CONTENT = 'safe';
+
+const TOP_TAGS = 10;
 
 @Injectable()
 export class TypeOrmDashboardAdapter implements DashboardRepositoryPort {
@@ -116,21 +124,14 @@ export class TypeOrmDashboardAdapter implements DashboardRepositoryPort {
 		// Agrupar livros por conteúdo sensível
 		const sensitiveContentDistributionQb = this.bookRepository
 			.createQueryBuilder('book')
-			.innerJoin('book.sensitiveContent', 'sc')
-			.select('sc.name', 'name')
+			.leftJoin('book.sensitiveContent', 'sc')
+			.select(`COALESCE(sc.name, '${SAFE_CONTENT}')`, 'name')
 			.addSelect('COUNT(book.id)', 'count')
 			.groupBy('sc.name');
 		applySensitiveFilter(sensitiveContentDistributionQb);
 
 		// Agrupar livros por tags (Top 10)
-		const tagsDistributionQb = this.bookRepository
-			.createQueryBuilder('book')
-			.innerJoin('book.tags', 'tag')
-			.select('tag.name', 'name')
-			.addSelect('COUNT(book.id)', 'count')
-			.groupBy('tag.name')
-			.orderBy('count', 'DESC')
-			.limit(10);
+		const tagsDistributionQb = this.topTagsQuery();
 		applySensitiveFilter(tagsDistributionQb);
 
 		const [
@@ -172,15 +173,35 @@ export class TypeOrmDashboardAdapter implements DashboardRepositoryPort {
 				books: booksByStatus,
 				chapters: chaptersByStatus,
 			},
-			sensitiveContent: sensitiveContentDistribution.map((item) => ({
-				name: item.name,
-				count: Number.parseInt(item.count, 10),
-			})),
-			tags: tagsDistribution.map((item) => ({
-				name: item.name,
-				count: Number.parseInt(item.count, 10),
-			})),
+			sensitiveContent: this.toNameCounts(sensitiveContentDistribution),
+			tags: this.toNameCounts(tagsDistribution),
 		};
+	}
+
+	async getTopTags(sensitiveContent?: string[]): Promise<NameCount[]> {
+		const queryBuilder = this.topTagsQuery();
+		new SensitiveContentFilterStrategy().apply(queryBuilder, {
+			sensitiveContent,
+		} as BookPageOptionsDto);
+		return this.toNameCounts(await queryBuilder.getRawMany<RawNameCount>());
+	}
+
+	private topTagsQuery(): SelectQueryBuilder<Book> {
+		return this.bookRepository
+			.createQueryBuilder('book')
+			.innerJoin('book.tags', 'tag')
+			.select('tag.name', 'name')
+			.addSelect('COUNT(book.id)', 'count')
+			.groupBy('tag.name')
+			.orderBy('count', 'DESC')
+			.limit(TOP_TAGS);
+	}
+
+	private toNameCounts(rows: RawNameCount[]): NameCount[] {
+		return rows.map(({ name, count }) => ({
+			name,
+			count: Number.parseInt(count, 10),
+		}));
 	}
 
 	private toStatusCounts(rows: RawStatusCount[]): StatusCount[] {

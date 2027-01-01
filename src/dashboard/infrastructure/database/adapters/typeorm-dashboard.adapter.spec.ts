@@ -112,4 +112,32 @@ describe('TypeOrmDashboardAdapter', () => {
 			for (const sql of sentQueries) expect(sql).toMatch(condition);
 		},
 	);
+
+	it('should count as "safe" the books in no sensitive category', async () => {
+		await adapter.getOverviewStats();
+
+		expect(sentQueries.find((sql) => sql.includes("'safe'"))).toMatch(
+			/LEFT JOIN .* LEFT JOIN `sensitive_content` `sc`/,
+		);
+	});
+
+	it.each([
+		[['gore'], /EXISTS \(.*`?sc`?\.`?name`? IN/, /NOT EXISTS/],
+		[['safe'], /NOT EXISTS \(/, / OR /],
+	])(
+		'should count the top tags only over the books in %j',
+		async (sensitiveContent, expected, unexpected) => {
+			await adapter.getTopTags(sensitiveContent);
+
+			expect(sentQueries).toHaveLength(1);
+			expect(sentQueries[0]).toMatch(expected);
+			expect(sentQueries[0]).not.toMatch(unexpected);
+		},
+	);
+
+	it('should add the safe books to the ones of the chosen categories', async () => {
+		await adapter.getTopTags(['safe', 'gore']);
+
+		expect(sentQueries[0]).toMatch(/EXISTS \(.*\) OR NOT EXISTS \(/);
+	});
 });

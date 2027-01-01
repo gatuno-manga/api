@@ -7,6 +7,7 @@ import { CreateBookRelationshipDto } from '@books/application/dto/create-book-re
 import { CreateBookDto } from '@books/application/dto/create-book.dto';
 import { OrderChaptersDto } from '@books/application/dto/order-chapters.dto';
 import { OrderCoversDto } from '@books/application/dto/order-covers.dto';
+import { ProcessingChaptersOptionsDto } from '@books/application/dto/processing-chapters-options.dto';
 import { ScrapeCoverDto } from '@books/application/dto/scrape-cover.dto';
 import { UpdateBookRelationshipDto } from '@books/application/dto/update-book-relationship.dto';
 import { UpdateBookDto } from '@books/application/dto/update-book.dto';
@@ -265,6 +266,10 @@ export class BooksService {
 
 	async getProcessBook() {
 		return this.bookQueryService.getProcessBook();
+	}
+
+	async getProcessingChapters(options: ProcessingChaptersOptionsDto) {
+		return this.bookQueryService.getProcessingChapters(options);
 	}
 
 	async getQueueStats() {
