@@ -213,6 +213,16 @@ type Cover {
 	"""
 	thumbnailUrl: String!
 	url: String!
+
+	"""
+	Every rendition of the cover, by width in pixels; empty while it has none.
+	"""
+	variants: [CoverVariant!]!
+}
+
+type CoverVariant {
+	url: String!
+	width: Int!
 }
 
 type DashboardCountsType {

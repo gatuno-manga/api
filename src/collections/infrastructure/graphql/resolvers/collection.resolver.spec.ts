@@ -41,4 +41,31 @@ describe('CollectionResolver', () => {
 			expect(cover.url).toBe('ab/cover.webp');
 		},
 	);
+
+	it('should offer every size of a book cover, and none while it has no variants', async () => {
+		execute.mockResolvedValue([
+			{
+				bookId: 'book-1',
+				covers: [
+					{
+						id: 'cover-1',
+						url: 'ab/cover.webp',
+						variants: [{ width: 75, path: 'ab/cover_w75.webp' }],
+					},
+					{ id: 'cover-2', url: 'ab/new.webp', variants: null },
+				],
+			},
+		]);
+
+		const [covers] = await resolver.getBookCovers(
+			{ id: 'collection-1' } as CollectionModel,
+			{ userId: 'user-1' } as CurrentUserDto,
+			4,
+		);
+
+		expect(covers.map((cover) => cover.variants)).toEqual([
+			[{ width: 75, url: 'ab/cover_w75.webp' }],
+			[],
+		]);
+	});
 });
