@@ -26,6 +26,8 @@ export class Chapter {
 	comments: ChapterComment[];
 	scanGroups?: ScanGroup[];
 	isFinal: boolean;
+	/** Some page was uploaded by a person since the chapter was last scraped. */
+	manualPages: boolean;
 	createdAt: Date;
 	updatedAt: Date;
 	deletedAt: Date | null;

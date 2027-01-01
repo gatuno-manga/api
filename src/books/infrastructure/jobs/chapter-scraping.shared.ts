@@ -3,6 +3,7 @@ import {
 	I_PAGE_REPOSITORY,
 	PageImage,
 } from '@books/application/ports/page-repository.interface';
+import { ChapterSourceService } from '@books/application/services/chapter-source.service';
 import { BookEvents } from '@books/domain/constants/events.constant';
 import { ScrapingStatus } from '@books/domain/enums/scrapingStatus.enum';
 import { Chapter } from '@books/infrastructure/database/entities/chapter.entity';
@@ -53,6 +54,7 @@ export class ChapterScrapingSharedService implements OnModuleInit {
 		private readonly websiteService: WebsiteService,
 		private readonly redisService: RedisService,
 		private readonly eventEmitter: EventEmitter2,
+		private readonly chapterSourceService: ChapterSourceService,
 	) {}
 
 	onModuleInit() {
@@ -87,11 +89,15 @@ export class ChapterScrapingSharedService implements OnModuleInit {
 	): Promise<boolean> {
 		try {
 			const book = chapter.book;
+			await this.chooseSource(chapter);
 			if (!chapter.originalUrl) {
 				this.logger.error(
 					`Capítulo ${chapter.id} não possui URL original para scraping.`,
 				);
-				await this.failRequest(chapter, 'Capítulo sem URL original');
+				await this.failChapterScraping(
+					chapter.id,
+					'Capítulo sem URL original',
+				);
 				return false;
 			}
 			const host = new URL(chapter.originalUrl).hostname;
@@ -101,8 +107,8 @@ export class ChapterScrapingSharedService implements OnModuleInit {
 				this.logger.warn(
 					`No scraping configuration found for website: ${host}`,
 				);
-				await this.failRequest(
-					chapter,
+				await this.failChapterScraping(
+					chapter.id,
 					`Website ${host} não cadastrado`,
 				);
 				return false;
@@ -112,7 +118,10 @@ export class ChapterScrapingSharedService implements OnModuleInit {
 				this.logger.warn(
 					`Website ${host} is inactive for scraping. Skipping chapter ${chapter.id}.`,
 				);
-				await this.failRequest(chapter, `Website ${host} inativo`);
+				await this.failChapterScraping(
+					chapter.id,
+					`Website ${host} inativo`,
+				);
 				return false;
 			}
 
@@ -154,17 +163,17 @@ export class ChapterScrapingSharedService implements OnModuleInit {
 				`Falha ao disparar scraping do capítulo ${chapter.id}: ${errorMessage}`,
 			);
 
-			await this.failRequest(chapter, errorMessage);
+			// A pending key belongs to an earlier request, still without an answer.
+			await this.failChapterScraping(chapter.id, errorMessage);
 			return false;
 		}
 	}
 
-	private async failRequest(chapter: Chapter, error: string): Promise<void> {
-		await this.failChapterScraping(chapter.id, error);
-
-		await this.redisService
-			.getClient()
-			.del(pendingChapterRequestKey(chapter.id));
+	/** The answer to a pending request would bring the pages of another source. */
+	private async chooseSource(chapter: Chapter): Promise<void> {
+		const [isFree] = await this.withoutPendingRequest([chapter]);
+		if (!isFree) return;
+		await this.chapterSourceService.useBestSource(chapter);
 	}
 
 	/**
@@ -202,9 +211,13 @@ export class ChapterScrapingSharedService implements OnModuleInit {
 
 	/**
 	 * Marca como ERROR um capítulo cujo scraping falhou, para que a recuperação
-	 * tente de novo. As páginas existentes não são alteradas.
+	 * tente de novo. As páginas existentes não são alteradas. Devolve o capítulo
+	 * marcado, ou `null` se a falha foi ignorada.
 	 */
-	async failChapterScraping(chapterId: string, error: string): Promise<void> {
+	async failChapterScraping(
+		chapterId: string,
+		error: string,
+	): Promise<Chapter | null> {
 		// Na primeira assinatura do tópico o consumer lê as falhas antigas ainda
 		// retidas, e uma mensagem pode ser reentregue: nenhuma das duas pode
 		// derrubar um capítulo que já foi concluído depois dela. É um UPDATE direto
@@ -217,16 +230,46 @@ export class ChapterScrapingSharedService implements OnModuleInit {
 			this.logger.warn(
 				`Falha de scraping ignorada: capítulo ${chapterId} já concluído ou inexistente.`,
 			);
-			return;
+			return null;
 		}
 
 		const chapter = await this.chapterRepository.findOne({
 			where: { id: chapterId },
 			relations: ['book'],
+			comment: 'force_master',
 		});
-		if (!chapter) return;
+		if (!chapter) return null;
 
 		this.emitFailedEvent(chapter, error);
+		return chapter;
+	}
+
+	/**
+	 * Registra que o site não entregou o capítulo, para a próxima tentativa usar
+	 * outro. Uma falha nossa, como a do Kafka, não diz nada sobre o site.
+	 */
+	async failSource(chapterId: string, error: string): Promise<void> {
+		const chapter = await this.failChapterScraping(chapterId, error);
+		if (!chapter) return;
+		await this.chapterSourceService.markFailed(
+			chapterId,
+			chapter.originalUrl,
+		);
+	}
+
+	/**
+	 * Libera o capítulo quando o pedido pendente é respondido. A resposta de um
+	 * pedido anterior não libera: o último ainda vai trazer as páginas da fonte
+	 * atual.
+	 */
+	async releasePendingRequest(
+		chapterId: string,
+		jobId?: string,
+	): Promise<void> {
+		const redis = this.redisService.getClient();
+		const key = pendingChapterRequestKey(chapterId);
+		if (jobId && (await redis.get(key)) !== jobId) return;
+		await redis.del(key);
 	}
 
 	/**
@@ -287,10 +330,15 @@ export class ChapterScrapingSharedService implements OnModuleInit {
 				.map((data) => data.originalPath),
 		);
 
-		chapter.scrapingStatus = ScrapingStatus.READY;
-		chapter.retries = 0;
-		chapter.failureReportedAt = null;
-		await this.chapterRepository.save(chapter);
+		// Not the whole chapter: replacing the pages changed it since it was read.
+		await this.chapterRepository.save({
+			id: chapter.id,
+			book: chapter.book,
+			scrapingStatus: ScrapingStatus.READY,
+			retries: 0,
+			failureReportedAt: null,
+		});
+		await this.chapterSourceService.clearFailures(chapter.id);
 
 		const cleanPromises = originalPaths.map((path) =>
 			redis.del(`pending_optimization:${path}`),

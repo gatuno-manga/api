@@ -96,6 +96,10 @@ export class Website {
 	@Column({ type: 'int', default: 0 })
 	coverPriority: number;
 
+	/** New chapters are downloaded from the website with the highest value. */
+	@Column({ type: 'int', default: 0 })
+	chapterPriority: number;
+
 	/**
 	 * Lista negra: URLs contendo estes termos serão ignoradas.
 	 * Ex: ['logo', 'icon', 'avatar', 'ads', 'banner']

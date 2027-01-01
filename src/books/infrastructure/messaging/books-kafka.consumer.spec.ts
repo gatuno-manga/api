@@ -7,6 +7,7 @@ import { I_COVER_REPOSITORY } from '@books/application/ports/cover-repository.in
 import { I_PAGE_REPOSITORY } from '@books/application/ports/page-repository.interface';
 import { BookContentUpdateService } from '@books/application/services/book-content-update.service';
 import { BookCreationService } from '@books/application/services/book-creation.service';
+import { ChapterSourceService } from '@books/application/services/chapter-source.service';
 import { CoverSelectionService } from '@books/application/services/cover-selection.service';
 import { ScanGroupService } from '@books/application/services/scan-group.service';
 import { BookEvents } from '@books/domain/constants/events.constant';
@@ -44,6 +45,10 @@ describe('BooksKafkaConsumer', () => {
 	let eventEmitterMock: { emit: jest.Mock };
 	let bookCreationServiceMock: { createBook: jest.Mock };
 	let scanGroupServiceMock: { creditChapters: jest.Mock };
+	const chapterSourceServiceMock = {
+		markFailed: jest.fn(),
+		clearFailures: jest.fn(),
+	};
 	let coverSelectionServiceMock: { selectPreferred: jest.Mock };
 	let bookContentUpdateServiceMock: { addScrapedChapters: jest.Mock };
 	let chapterRepositoryMock: Record<'updateLocked', jest.Mock>;
@@ -109,6 +114,10 @@ describe('BooksKafkaConsumer', () => {
 				{
 					provide: CoverSelectionService,
 					useValue: coverSelectionServiceMock,
+				},
+				{
+					provide: ChapterSourceService,
+					useValue: chapterSourceServiceMock,
 				},
 				// The real service: the chapter rules live in it.
 				ChapterScrapingSharedService,
@@ -920,6 +929,7 @@ describe('BooksKafkaConsumer', () => {
 		};
 
 		beforeEach(() => {
+			redisClientMock.get.mockResolvedValue(failure.jobId);
 			chapterEntityRepositoryMock.findOne.mockResolvedValue({
 				id: 'chapter-1',
 				scrapingStatus: ScrapingStatus.PROCESS,
@@ -955,6 +965,67 @@ describe('BooksKafkaConsumer', () => {
 			expect(chapterEntityRepositoryMock.update).toHaveBeenCalled();
 			expect(pageEntityRepositoryMock.delete).not.toHaveBeenCalled();
 			expect(pageEntityRepositoryMock.save).not.toHaveBeenCalled();
+		});
+
+		// The next attempt uses another website only when this is recorded.
+		it.each<[string, () => Promise<void>]>([
+			[
+				'could not read the page',
+				() =>
+					consumer.handleChapterScrapingFailed([
+						kafkaMessage(failure),
+					]),
+			],
+			[
+				'found no image',
+				() =>
+					consumer.handleChapterScrapingCompleted([
+						kafkaMessage({ chapterId: 'chapter-1', images: [] }),
+					]),
+			],
+		])('blames the website when the scraper %s', async (_name, answer) => {
+			chapterEntityRepositoryMock.findOne.mockResolvedValue({
+				id: 'chapter-1',
+				originalUrl: 'https://a.test/1',
+			});
+
+			await answer();
+
+			expect(chapterSourceServiceMock.markFailed).toHaveBeenCalledWith(
+				'chapter-1',
+				'https://a.test/1',
+			);
+		});
+
+		it.each(['jobId', 'job_id'])(
+			'keeps waiting for the last request when an earlier one completes (%s)',
+			async (field) => {
+				redisClientMock.get.mockImplementation(async (key: string) =>
+					key === 'lock:scraping:chapter:chapter-1'
+						? 'job-of-the-next-source'
+						: null,
+				);
+
+				await consumer.handleChapterScrapingCompleted([
+					kafkaMessage({
+						[field]: 'job-1',
+						chapterId: 'chapter-1',
+						images: ['processing/new-1.webp'],
+					}),
+				]);
+
+				expect(redisClientMock.del).not.toHaveBeenCalledWith(
+					'lock:scraping:chapter:chapter-1',
+				);
+			},
+		);
+
+		it('keeps waiting for the last request when an earlier one fails', async () => {
+			redisClientMock.get.mockResolvedValue('job-of-the-next-source');
+
+			await consumer.handleChapterScrapingFailed([kafkaMessage(failure)]);
+
+			expect(redisClientMock.del).not.toHaveBeenCalled();
 		});
 
 		it('releases the chapter lock even when the status cannot be saved', async () => {

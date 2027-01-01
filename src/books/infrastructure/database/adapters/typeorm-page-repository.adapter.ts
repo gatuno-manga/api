@@ -146,6 +146,9 @@ export class TypeOrmPageRepositoryAdapter implements IPageRepository {
 	): Promise<void> {
 		await this.repository.manager.transaction(async (manager) => {
 			await this.lockChapter(manager, chapterId);
+			await manager
+				.getRepository(InfrastructureChapter)
+				.update(chapterId, { manualPages: false });
 			const repository = manager.getRepository(InfrastructurePage);
 			const storedPages = await repository.find({
 				where: { chapter: { id: chapterId } },

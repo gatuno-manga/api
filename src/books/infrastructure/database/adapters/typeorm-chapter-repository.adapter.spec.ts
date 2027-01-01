@@ -64,6 +64,18 @@ describe('TypeOrmChapterRepositoryAdapter', () => {
 		expect(adapter).toBeDefined();
 	});
 
+	// Without the mark, a download could replace the pages that a person sent.
+	it.each([true, false])(
+		'saves whether a person sent the pages: %s',
+		async (manualPages) => {
+			await adapter.update('1', { manualPages });
+
+			expect(mockRepository.update).toHaveBeenCalledWith('1', {
+				manualPages,
+			});
+		},
+	);
+
 	describe('findById', () => {
 		it('should return a chapter if found', async () => {
 			const infraChapter = {

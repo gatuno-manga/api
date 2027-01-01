@@ -13,7 +13,7 @@ describe('TypeOrmPageRepositoryAdapter', () => {
 		orderBy: jest.fn().mockReturnThis(),
 		execute: jest.fn(),
 	};
-	const chapterRepository = { findOne: jest.fn() };
+	const chapterRepository = { findOne: jest.fn(), update: jest.fn() };
 	const pageRepository = {
 		find: jest.fn(),
 		findOne: jest.fn(),
@@ -221,6 +221,17 @@ describe('TypeOrmPageRepositoryAdapter', () => {
 					metadata: null,
 				}),
 			]);
+		});
+
+		// A chapter that keeps the mark would never be compared with other sources.
+		it('stops treating the pages as uploaded by a person', async () => {
+			pageRepository.find.mockResolvedValue([]);
+
+			await adapter.replaceChapterPages('chapter-1', parts('new', 1));
+
+			expect(chapterRepository.update).toHaveBeenCalledWith('chapter-1', {
+				manualPages: false,
+			});
 		});
 
 		it('recreates the pages, numbered from 1, when the count changed', async () => {

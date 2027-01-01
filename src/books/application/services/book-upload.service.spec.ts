@@ -69,6 +69,7 @@ describe('BookUploadService', () => {
 
 		chapterRepository = {
 			findById: jest.fn(),
+			update: jest.fn(),
 			updateLocked: jest.fn(async (id, change) => ({
 				id,
 				...change(),
@@ -273,6 +274,9 @@ describe('BookUploadService', () => {
 			]);
 			expect(pageRepository.create).toHaveBeenCalled();
 			expect(pageRepository.saveAll).toHaveBeenCalled();
+			expect(chapterRepository.update).toHaveBeenCalledWith(chapterId, {
+				manualPages: true,
+			});
 			expect(eventEmitter.emit).toHaveBeenCalledWith(
 				BookEvents.PAGES_UPLOADED,
 				expect.any(Object),

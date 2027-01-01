@@ -1,4 +1,5 @@
 import { I_PAGE_REPOSITORY } from '@books/application/ports/page-repository.interface';
+import { ChapterSourceService } from '@books/application/services/chapter-source.service';
 import { BookEvents } from '@books/domain/constants/events.constant';
 import { ScrapingStatus } from '@books/domain/enums/scrapingStatus.enum';
 import { Chapter } from '@books/infrastructure/database/entities/chapter.entity';
@@ -29,7 +30,13 @@ describe('ChapterScrapingSharedService.finalizeChapterScraping', () => {
 		replaceChapterPages: jest.fn(),
 		updateBatch: jest.fn(),
 	};
+	const saveChapter = jest.fn();
 	const eventEmitter = { emit: jest.fn() };
+	const chapterSourceService = {
+		useBestSource: jest.fn(),
+		markFailed: jest.fn(),
+		clearFailures: jest.fn(),
+	};
 	let service: ChapterScrapingSharedService;
 
 	beforeEach(async () => {
@@ -37,6 +44,7 @@ describe('ChapterScrapingSharedService.finalizeChapterScraping', () => {
 		pageRepository.replaceChapterPages.mockReset();
 		pageRepository.updateBatch.mockReset();
 		eventEmitter.emit.mockReset();
+		saveChapter.mockReset();
 		jest.spyOn(Logger.prototype, 'debug').mockImplementation(() => {});
 
 		const redisClient = {
@@ -50,10 +58,12 @@ describe('ChapterScrapingSharedService.finalizeChapterScraping', () => {
 				{
 					provide: getRepositoryToken(Chapter),
 					useValue: {
-						findOne: jest
-							.fn()
-							.mockResolvedValue({ id: 'chapter-1' }),
-						save: jest.fn(),
+						findOne: jest.fn().mockResolvedValue({
+							id: 'chapter-1',
+							manualPages: true,
+							book: { id: 'book-1' },
+						}),
+						save: saveChapter,
 					},
 				},
 				{ provide: 'SCRAPER_SERVICE', useValue: {} },
@@ -63,6 +73,10 @@ describe('ChapterScrapingSharedService.finalizeChapterScraping', () => {
 					useValue: { getClient: () => redisClient },
 				},
 				{ provide: EventEmitter2, useValue: eventEmitter },
+				{
+					provide: ChapterSourceService,
+					useValue: chapterSourceService,
+				},
 			],
 		}).compile();
 		service = module.get(ChapterScrapingSharedService);
@@ -83,6 +97,29 @@ describe('ChapterScrapingSharedService.finalizeChapterScraping', () => {
 		expect(eventEmitter.emit).toHaveBeenCalledWith(
 			BookEvents.SCRAPING_COMPLETED,
 			expect.objectContaining({ pagesCount: 3 }),
+		);
+	});
+
+	// The chapter was read before its pages were replaced, which also clears the
+	// mark of pages sent by hand.
+	it('writes only the result of the scrape on the chapter', async () => {
+		await service.finalizeChapterScraping('chapter-1', scrapedPaths);
+
+		expect(saveChapter).toHaveBeenCalledWith({
+			id: 'chapter-1',
+			book: { id: 'book-1' },
+			scrapingStatus: ScrapingStatus.READY,
+			retries: 0,
+			failureReportedAt: null,
+		});
+	});
+
+	// Otherwise the next failure would skip a website that works again.
+	it('forgets the failures of the websites once the chapter is stored', async () => {
+		await service.finalizeChapterScraping('chapter-1', scrapedPaths);
+
+		expect(chapterSourceService.clearFailures).toHaveBeenCalledWith(
+			'chapter-1',
 		);
 	});
 
@@ -112,7 +149,12 @@ describe('ChapterScrapingSharedService.requestScrapingViaGo', () => {
 	const scraperClient = { emit: jest.fn() };
 	const websiteService = { getByUrl: jest.fn() };
 	const eventEmitter = { emit: jest.fn() };
-	const redisClient = { set: jest.fn(), del: jest.fn() };
+	const chapterSourceService = {
+		useBestSource: jest.fn(),
+		markFailed: jest.fn(),
+		clearFailures: jest.fn(),
+	};
+	const redisClient = { set: jest.fn(), del: jest.fn(), mget: jest.fn() };
 	let service: ChapterScrapingSharedService;
 
 	const chapterInProcess = (originalUrl: string | null) =>
@@ -143,9 +185,14 @@ describe('ChapterScrapingSharedService.requestScrapingViaGo', () => {
 					useValue: { getClient: () => redisClient },
 				},
 				{ provide: EventEmitter2, useValue: eventEmitter },
+				{
+					provide: ChapterSourceService,
+					useValue: chapterSourceService,
+				},
 			],
 		}).compile();
 		service = module.get(ChapterScrapingSharedService);
+		redisClient.mget.mockResolvedValue([null]);
 		chapterRepository.update.mockResolvedValue({ affected: 1 });
 		chapterRepository.findOne.mockResolvedValue({ id: 'chapter-1' });
 	});
@@ -181,6 +228,62 @@ describe('ChapterScrapingSharedService.requestScrapingViaGo', () => {
 				BookEvents.SCRAPING_FAILED,
 				expect.objectContaining({ chapterId: 'chapter-1' }),
 			);
+		},
+	);
+
+	it('asks for the pages of the source that was chosen', async () => {
+		websiteService.getByUrl.mockResolvedValue({
+			id: 'website-2',
+			isActive: true,
+		});
+		scraperClient.emit.mockReturnValue(of([]));
+		chapterSourceService.useBestSource.mockImplementation(
+			async (chapter: Chapter) => {
+				chapter.originalUrl = 'https://b.test/1';
+			},
+		);
+
+		await service.requestScrapingViaGo(
+			chapterInProcess('https://a.test/1'),
+		);
+
+		expect(scraperClient.emit).toHaveBeenCalledWith(
+			'scraping.chapter.requested',
+			expect.objectContaining({ targetUrl: 'https://b.test/1' }),
+		);
+	});
+
+	// The answer to the first request would bring the pages of another source.
+	it('keeps the source while a request has no answer', async () => {
+		redisClient.mget.mockResolvedValue(['chapter-chapter-1-1']);
+		scraperClient.emit.mockReturnValue(of([]));
+
+		await service.requestScrapingViaGo(
+			chapterInProcess('https://a.test/1'),
+		);
+
+		expect(chapterSourceService.useBestSource).not.toHaveBeenCalled();
+	});
+
+	// Without the key, the next attempt would change the source, and the answer
+	// to the first request would bring the pages of the previous one.
+	it.each([
+		['an inactive website', { id: 'website-1', isActive: false }],
+		['a broker that is down', { id: 'website-1', isActive: true }],
+	])(
+		'keeps the earlier request pending when a new one fails because of %s',
+		async (_case, website) => {
+			websiteService.getByUrl.mockResolvedValue(website);
+			scraperClient.emit.mockReturnValue(
+				throwError(() => new Error('broker down')),
+			);
+
+			await service.requestScrapingViaGo(
+				chapterInProcess('https://a.test/1'),
+			);
+
+			expect(chapterRepository.update).toHaveBeenCalledTimes(1);
+			expect(redisClient.del).not.toHaveBeenCalled();
 		},
 	);
 
@@ -225,5 +328,30 @@ describe('ChapterScrapingSharedService.requestScrapingViaGo', () => {
 			expect.objectContaining({ id: 'chapter-1' }),
 			{ scrapingStatus: ScrapingStatus.ERROR },
 		);
+		// The website did nothing wrong: the next attempt may use it again.
+		expect(chapterSourceService.markFailed).not.toHaveBeenCalled();
+	});
+
+	it('remembers the website that did not deliver the chapter', async () => {
+		chapterRepository.findOne.mockResolvedValue({
+			id: 'chapter-1',
+			originalUrl: 'https://a.test/1',
+		});
+
+		await service.failSource('chapter-1', 'timeout');
+
+		expect(chapterSourceService.markFailed).toHaveBeenCalledWith(
+			'chapter-1',
+			'https://a.test/1',
+		);
+	});
+
+	// A message delivered again must not make the chapter leave a good source.
+	it('remembers no failure of a chapter that is already stored', async () => {
+		chapterRepository.update.mockResolvedValue({ affected: 0 });
+
+		await service.failSource('chapter-1', 'timeout');
+
+		expect(chapterSourceService.markFailed).not.toHaveBeenCalled();
 	});
 });

@@ -1,4 +1,5 @@
 import { I_PAGE_REPOSITORY } from '@books/application/ports/page-repository.interface';
+import { ChapterSourceService } from '@books/application/services/chapter-source.service';
 import { BookEvents } from '@books/domain/constants/events.constant';
 import { ScrapingStatus } from '@books/domain/enums/scrapingStatus.enum';
 import { Book } from '@books/infrastructure/database/entities/book.entity';
@@ -157,6 +158,14 @@ describe('ScrapingRecoveryScheduler', () => {
 				{ provide: BookUpdateJobService, useValue: {} },
 				{ provide: SchedulerRegistry, useValue: {} },
 				{ provide: I_PAGE_REPOSITORY, useValue: {} },
+				{
+					provide: ChapterSourceService,
+					useValue: {
+						timeToWait: async () => 0,
+						useBestSource: jest.fn(),
+						markFailed: jest.fn(),
+					},
+				},
 				{ provide: 'SCRAPER_SERVICE', useValue: scraperClient },
 				{
 					provide: WebsiteService,

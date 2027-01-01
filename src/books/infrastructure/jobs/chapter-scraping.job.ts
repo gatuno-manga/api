@@ -1,10 +1,11 @@
+import { ChapterSourceService } from '@books/application/services/chapter-source.service';
 import { ScrapingStatus } from '@books/domain/enums/scrapingStatus.enum';
 import { Chapter } from '@books/infrastructure/database/entities/chapter.entity';
 import { OnWorkerEvent, Processor, WorkerHost } from '@nestjs/bullmq';
 import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { Logger, OnModuleInit } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Job } from 'bullmq';
+import { DelayedError, Job } from 'bullmq';
 import { AppConfigService } from 'src/infrastructure/app-config/app-config.service';
 import { DataSource, Not, Repository } from 'typeorm';
 import { ChapterScrapingSharedService } from './chapter-scraping.shared';
@@ -21,6 +22,7 @@ export class ChapterScrapingJob extends WorkerHost implements OnModuleInit {
 		private readonly dataSource: DataSource,
 		private readonly configService: AppConfigService,
 		private readonly chapterScrapingShared: ChapterScrapingSharedService,
+		private readonly chapterSourceService: ChapterSourceService,
 	) {
 		super();
 	}
@@ -41,8 +43,9 @@ export class ChapterScrapingJob extends WorkerHost implements OnModuleInit {
 		this.logger.error(`Worker error: ${error.message}`, error.stack);
 	}
 
-	async process(job: Job<string>): Promise<void> {
+	async process(job: Job<string>, token?: string): Promise<void> {
 		const chapterId = job.data;
+		await this.waitForBetterSource(job, token);
 		this.logger.debug(
 			`Iniciando processamento do job: ${job.id} para o capítulo: ${chapterId}`,
 		);
@@ -95,6 +98,21 @@ export class ChapterScrapingJob extends WorkerHost implements OnModuleInit {
 		} finally {
 			await queryRunner.release();
 		}
+	}
+
+	private async waitForBetterSource(
+		job: Job<string>,
+		token?: string,
+	): Promise<void> {
+		const delay = await this.chapterSourceService.timeToWait(
+			job.data,
+			Date.now() - job.timestamp,
+		);
+		if (delay === 0) return;
+
+		await job.moveToDelayed(Date.now() + delay, token);
+		// Tells BullMQ that the job was neither completed nor failed.
+		throw new DelayedError();
 	}
 
 	@OnWorkerEvent('failed')

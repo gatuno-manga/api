@@ -1,7 +1,9 @@
+import { ChapterSourceService } from '@books/application/services/chapter-source.service';
 import { ScrapingStatus } from '@books/domain/enums/scrapingStatus.enum';
 import { Chapter } from '@books/infrastructure/database/entities/chapter.entity';
 import { Test, type TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
+import { DelayedError } from 'bullmq';
 import { AppConfigService } from 'src/infrastructure/app-config/app-config.service';
 import { DataSource, Not } from 'typeorm';
 import { ChapterScrapingJob } from './chapter-scraping.job';
@@ -31,8 +33,13 @@ describe('ChapterScrapingJob', () => {
 		failChapterScraping: jest.fn(),
 	};
 
+	const mockChapterSourceService = { timeToWait: jest.fn() };
+
+	afterEach(() => jest.useRealTimers());
+
 	beforeEach(async () => {
 		jest.clearAllMocks();
+		mockChapterSourceService.timeToWait.mockResolvedValue(0);
 
 		mockQueryRunner = {
 			connect: jest.fn().mockResolvedValue(undefined),
@@ -63,6 +70,10 @@ describe('ChapterScrapingJob', () => {
 				{
 					provide: ChapterScrapingSharedService,
 					useValue: mockChapterScrapingShared,
+				},
+				{
+					provide: ChapterSourceService,
+					useValue: mockChapterSourceService,
 				},
 			],
 		}).compile();
@@ -157,6 +168,29 @@ describe('ChapterScrapingJob', () => {
 		expect(
 			mockChapterScrapingShared.requestScrapingViaGo,
 		).not.toHaveBeenCalled();
+	});
+
+	it('waits for a better website without spending an attempt of the chapter', async () => {
+		jest.useFakeTimers({ now: 1_000_000 });
+		mockChapterSourceService.timeToWait.mockResolvedValue(10_000);
+		const job = {
+			id: 'job-1',
+			data: 'chapter-1',
+			timestamp: 975_000,
+			moveToDelayed: jest.fn(),
+		};
+
+		await expect(
+			jobProcessor.process(job as any, 'token'),
+		).rejects.toBeInstanceOf(DelayedError);
+
+		// The wait ends by the time since the job was created.
+		expect(mockChapterSourceService.timeToWait).toHaveBeenCalledWith(
+			'chapter-1',
+			25_000,
+		);
+		expect(job.moveToDelayed).toHaveBeenCalledWith(1_010_000, 'token');
+		expect(mockDataSource.createQueryRunner).not.toHaveBeenCalled();
 	});
 
 	it('does not leave the chapter in PROCESS when the job fails', async () => {

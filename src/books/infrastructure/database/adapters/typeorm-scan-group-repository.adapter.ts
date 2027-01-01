@@ -30,17 +30,29 @@ export class TypeOrmScanGroupRepositoryAdapter implements IScanGroupRepository {
 	): Promise<DomainScanGroup[]> {
 		if (groups.length === 0) return [];
 
+		const known = await this.findByNames(groups);
+		const knownNames = new Set(known.map(({ name }) => name));
+		const missing = groups.filter(({ name }) => !knownNames.has(name));
+		// Even ignored, an INSERT locks: parallel downloads would deadlock on it.
+		if (missing.length === 0) return known;
+
 		// Two books of the same group can be scraped at once.
 		await this.scanGroups
 			.createQueryBuilder()
 			.insert()
-			.values(groups)
+			.values(missing)
 			.orIgnore()
 			.updateEntity(false)
 			.execute();
 
+		return this.findByNames(groups);
+	}
+
+	private findByNames(
+		groups: Omit<DomainScanGroup, 'id'>[],
+	): Promise<ScanGroup[]> {
 		return this.scanGroups.find({
-			where: { name: In(groups.map((group) => group.name)) },
+			where: { name: In(groups.map(({ name }) => name)) },
 			comment: CURRENT_READ,
 		});
 	}
