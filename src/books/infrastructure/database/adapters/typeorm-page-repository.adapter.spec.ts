@@ -65,6 +65,52 @@ describe('TypeOrmPageRepositoryAdapter', () => {
 		adapter = module.get(TypeOrmPageRepositoryAdapter);
 	});
 
+	// The chapter would otherwise lose a measure that nothing can give back.
+	it('keeps the size and the format of the source when our own file is processed again', async () => {
+		pageRepository.find.mockResolvedValue([
+			{
+				...storedPage(1, 1, 'ab/1.webp'),
+				metadata: { formatOrigin: 'jpeg', sourceSizeBytes: 900 },
+			},
+		]);
+
+		await adapter.updateBatch([
+			{
+				oldPath: 'ab/1.webp',
+				newPath: 'ab/1.webp',
+				metadata: { formatOrigin: 'webp', sizeBytes: 10 },
+			},
+		]);
+
+		expect(pageRepository.update).toHaveBeenCalledWith(1, {
+			path: 'ab/1.webp',
+			metadata: {
+				formatOrigin: 'jpeg',
+				sizeBytes: 10,
+				sourceSizeBytes: 900,
+			},
+		});
+	});
+
+	it('takes the size and the format of a source that was downloaded again', async () => {
+		pageRepository.find.mockResolvedValue([
+			{
+				...storedPage(1, 1, 'ab/1.webp'),
+				metadata: { formatOrigin: 'jpeg', sourceSizeBytes: 900 },
+			},
+		]);
+		const metadata = { formatOrigin: 'png', sourceSizeBytes: 700 };
+
+		await adapter.updateBatch([
+			{ oldPath: 'ab/1.webp', newPath: 'ab/1.webp', metadata },
+		]);
+
+		expect(pageRepository.update).toHaveBeenCalledWith(1, {
+			path: 'ab/1.webp',
+			metadata,
+		});
+	});
+
 	describe('updateBatch with the parts of a tall image', () => {
 		it('puts the parts in order at the position of the page and moves the later pages', async () => {
 			const page = storedPage(7, 2, 'processing/b.jpg');

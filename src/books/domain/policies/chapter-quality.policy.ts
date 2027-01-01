@@ -9,6 +9,9 @@ const MAX_LENGTH_DIFFERENCE = 0.7;
 const MAX_LENGTH_DIFFERENCE_IN_PAGES = 0.5;
 const MIN_WIDTH_RATIO = 0.95;
 const MIN_SCORE_RATIO = 1.15;
+/** Our encoding hides most of the compression of the source, but not all. */
+const MIN_SCORE_RATIO_WITH_SOURCE = 1.07;
+const MIN_SOURCE_SCORE_RATIO = 1.5;
 
 export enum UpgradeDecision {
 	BETTER = 'better',
@@ -30,6 +33,8 @@ export interface ChapterQuality {
 	width: number;
 	bytesPerPixel: number;
 	score: number;
+	/** The score by the files of the website. Only files of one format compare. */
+	source: { format: string; score: number } | null;
 }
 
 /** Whether every page is stored in its final place and was measured. */
@@ -57,6 +62,7 @@ export function measureQuality(images: VersionImage[]): ChapterQuality {
 	const gifPages = sizes.filter(({ formatOrigin }) => formatOrigin === 'gif');
 	const formatFactor = gifPages.length > images.length / 2 ? GIF_FACTOR : 1;
 
+	const score = width * bytesPerPixel * formatFactor;
 	return {
 		pages: images.length,
 		length,
@@ -67,8 +73,24 @@ export function measureQuality(images: VersionImage[]): ChapterQuality {
 		),
 		width,
 		bytesPerPixel,
-		score: width * bytesPerPixel * formatFactor,
+		score,
+		source: measureSource(sizes, width, pixels),
 	};
+}
+
+function measureSource(
+	sizes: ImageMetadata[],
+	width: number,
+	pixels: number,
+): ChapterQuality['source'] {
+	const [{ formatOrigin: format }] = sizes;
+	const isComparable = sizes.every(
+		({ sourceSizeBytes, formatOrigin }) =>
+			(sourceSizeBytes ?? 0) > 0 && formatOrigin === format,
+	);
+	if (!format || !isComparable) return null;
+	const bytes = sum(sizes.map(({ sourceSizeBytes }) => sourceSizeBytes ?? 0));
+	return { format, score: (width * bytes) / pixels };
 }
 
 /** Both versions must be measured (see `isMeasured`). */
@@ -84,8 +106,21 @@ export function compareVersions(
 	}
 	const isBetter =
 		after.width >= MIN_WIDTH_RATIO * before.width &&
-		after.score >= MIN_SCORE_RATIO * before.score;
+		after.score >= minScoreRatio(before, after) * before.score;
 	return isBetter ? UpgradeDecision.BETTER : UpgradeDecision.WORSE;
+}
+
+/**
+ * Much larger files at the website confirm a smaller gain in ours. They prove
+ * nothing alone: a bad image that was saved again with a high quality is large.
+ */
+function minScoreRatio(before: ChapterQuality, after: ChapterQuality): number {
+	const isConfirmed =
+		before.source !== null &&
+		after.source !== null &&
+		before.source.format === after.source.format &&
+		after.source.score >= MIN_SOURCE_SCORE_RATIO * before.source.score;
+	return isConfirmed ? MIN_SCORE_RATIO_WITH_SOURCE : MIN_SCORE_RATIO;
 }
 
 /**

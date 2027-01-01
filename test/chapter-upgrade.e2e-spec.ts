@@ -285,6 +285,28 @@ describe('Chapter upgrade (e2e)', () => {
 			).toEqual(pathsOf(candidate));
 		});
 
+		it('keeps what describes the source when a page is processed again', async () => {
+			const { id } = await adapter().open(chapterId, sourceId);
+			const path = `new/${chapterId}-1.webp`;
+			const received = { width: 10, height: 10, sourceSizeBytes: 900 };
+			await adapter().stage(id, [
+				{ path, metadata: { ...received, formatOrigin: 'jpeg' } },
+			]);
+
+			await adapter().updatePages([
+				{
+					oldPath: path,
+					newPath: path,
+					metadata: { width: 10, height: 10, formatOrigin: 'webp' },
+				},
+			]);
+
+			const { pages = [] } = await storedUpgrade();
+			expect(
+				pages.find(({ role }) => role === 'candidate')?.metadata,
+			).toMatchObject({ sourceSizeBytes: 900, formatOrigin: 'jpeg' });
+		});
+
 		it('fails without a comparison when an image has no measures', async () => {
 			await openCompared([{ path: 'new/1.webp', metadata: null }]);
 
