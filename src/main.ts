@@ -34,10 +34,6 @@ async function bootstrap() {
 	logger.log('Iniciando configuração do Kafka...');
 	configureKafka(app, configService);
 
-	logger.log('Disparando inicialização de todos os microserviços...');
-	await app.startAllMicroservices();
-	logger.log('Microserviços inicializados.');
-
 	if (
 		configService.nodeEnv === 'development' ||
 		configService.enableSwagger
@@ -47,6 +43,11 @@ async function bootstrap() {
 
 	await app.listen(configService.port);
 	logger.log(`API rodando na porta: ${configService.port}`);
+
+	// O EMQX autentica por HTTP, nesta API, as publicações que os consumidores disparam.
+	logger.log('Disparando inicialização de todos os microserviços...');
+	await app.startAllMicroservices();
+	logger.log('Microserviços inicializados.');
 }
 
 bootstrap().catch((err) => {
