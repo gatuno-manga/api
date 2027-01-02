@@ -1,5 +1,6 @@
 import { BookChaptersCursorPageDto } from '@books/application/dto/book-chapters-cursor-page.dto';
 import {
+	BookListCoverVariantDto,
 	BookListCursorPageDto,
 	BookListPageDto,
 } from '@books/application/dto/book-list-page.dto';
@@ -14,6 +15,22 @@ import {
 	getSchemaPath,
 } from '@nestjs/swagger';
 import { COMMON_RESPONSES } from 'src/common/swagger/common-responses';
+
+/** Only `coverVariants` is typed; the other properties stay undescribed. */
+function withCoverVariants(description: string) {
+	return {
+		type: 'object',
+		additionalProperties: true,
+		required: ['coverVariants'],
+		properties: {
+			coverVariants: {
+				type: 'array',
+				description,
+				items: { $ref: getSchemaPath(BookListCoverVariantDto) },
+			},
+		},
+	};
+}
 
 export function ApiDocsGetAllBooks() {
 	return applyDecorators(
@@ -167,7 +184,14 @@ export function ApiDocsGetBook() {
 			description: 'Identificador unico do livro',
 			example: '550e8400-e29b-41d4-a716-446655440000',
 		}),
-		ApiResponse({ status: 200, description: 'Livro encontrado' }),
+		ApiExtraModels(BookListCoverVariantDto),
+		ApiResponse({
+			status: 200,
+			description: 'Livro encontrado',
+			schema: withCoverVariants(
+				'Renditions of the selected cover, for clients to pick by display size; empty until they are generated',
+			),
+		}),
 		ApiResponse(COMMON_RESPONSES.NOT_FOUND),
 		ApiResponse(COMMON_RESPONSES.TOO_MANY_REQUESTS),
 	);
@@ -222,9 +246,16 @@ export function ApiDocsGetBookCovers() {
 			description: 'Identificador unico do livro',
 			example: '550e8400-e29b-41d4-a716-446655440000',
 		}),
+		ApiExtraModels(BookListCoverVariantDto),
 		ApiResponse({
 			status: 200,
 			description: 'Capas retornadas com sucesso',
+			schema: {
+				type: 'array',
+				items: withCoverVariants(
+					'Renditions of this cover, for clients to pick by display size; empty until they are generated',
+				),
+			},
 		}),
 		ApiResponse(COMMON_RESPONSES.NOT_FOUND),
 		ApiResponse(COMMON_RESPONSES.TOO_MANY_REQUESTS),

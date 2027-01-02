@@ -636,6 +636,7 @@ export class BookQueryService {
 				StorageBucket.BOOKS,
 			),
 			coverMetadata: selectedCover?.metadata || null,
+			coverVariants: this.resolveCoverVariants(selectedCover),
 		};
 	}
 
@@ -731,17 +732,17 @@ export class BookQueryService {
 			userId,
 		);
 
-		if (book.covers) {
-			book.covers.sort((a, b) => a.index - b.index);
-			for (const cover of book.covers) {
-				cover.url = this.mediaUrlService.resolveUrl(
-					cover.url,
-					StorageBucket.BOOKS,
-				);
-			}
-		}
-
-		return book.covers;
+		return book.covers
+			?.sort((a, b) => a.index - b.index)
+			.map((cover) =>
+				Object.assign(cover, {
+					url: this.mediaUrlService.resolveUrl(
+						cover.url,
+						StorageBucket.BOOKS,
+					),
+					coverVariants: this.resolveCoverVariants(cover),
+				}),
+			);
 	}
 
 	async getInfos(
