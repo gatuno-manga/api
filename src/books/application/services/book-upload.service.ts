@@ -575,6 +575,9 @@ export class BookUploadService {
 			);
 
 			const savedPages = await this.pageRepository.saveAll(pages);
+			await this.chapterRepository.update(chapterId, {
+				manualPages: true,
+			});
 
 			const duration = Date.now() - startTime;
 

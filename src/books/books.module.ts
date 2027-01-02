@@ -21,6 +21,7 @@ import { I_BOOK_REPOSITORY } from './application/ports/book-repository.interface
 import { I_CHAPTER_COMMENT_REPOSITORY } from './application/ports/chapter-comment-repository.interface';
 import { I_CHAPTER_READ_REPOSITORY } from './application/ports/chapter-read-repository.interface';
 import { I_CHAPTER_REPOSITORY } from './application/ports/chapter-repository.interface';
+import { I_CHAPTER_SOURCE_REPOSITORY } from './application/ports/chapter-source-repository.interface';
 import { I_COVER_REPOSITORY } from './application/ports/cover-repository.interface';
 import { I_HTML_SANITIZER } from './application/ports/html-sanitizer.interface';
 import { I_PAGE_REPOSITORY } from './application/ports/page-repository.interface';
@@ -42,6 +43,7 @@ import { BookUploadService } from './application/services/book-upload.service';
 import { BooksService } from './application/services/books.service';
 import { ChapterCommentsService } from './application/services/chapter-comments.service';
 import { ChapterManagementService } from './application/services/chapter-management.service';
+import { ChapterSourceService } from './application/services/chapter-source.service';
 import { ChapterTextSanitizerService } from './application/services/chapter-text-sanitizer.service';
 import { ChapterService } from './application/services/chapter.service';
 import { CoverSelectionService } from './application/services/cover-selection.service';
@@ -56,6 +58,7 @@ import { TypeOrmBookRepositoryAdapter } from './infrastructure/database/adapters
 import { TypeOrmChapterCommentRepositoryAdapter } from './infrastructure/database/adapters/typeorm-chapter-comment-repository.adapter';
 import { TypeOrmChapterReadRepositoryAdapter } from './infrastructure/database/adapters/typeorm-chapter-read-repository.adapter';
 import { TypeOrmChapterRepositoryAdapter } from './infrastructure/database/adapters/typeorm-chapter-repository.adapter';
+import { TypeOrmChapterSourceRepositoryAdapter } from './infrastructure/database/adapters/typeorm-chapter-source-repository.adapter';
 import { TypeOrmCoverRepositoryAdapter } from './infrastructure/database/adapters/typeorm-cover-repository.adapter';
 import { TypeOrmPageRepositoryAdapter } from './infrastructure/database/adapters/typeorm-page-repository.adapter';
 import { TypeOrmScanGroupRepositoryAdapter } from './infrastructure/database/adapters/typeorm-scan-group-repository.adapter';
@@ -69,6 +72,7 @@ import { BookRelationship } from './infrastructure/database/entities/book-relati
 import { Book } from './infrastructure/database/entities/book.entity';
 import { ChapterComment } from './infrastructure/database/entities/chapter-comment.entity';
 import { ChapterRead } from './infrastructure/database/entities/chapter-read.entity';
+import { ChapterSource } from './infrastructure/database/entities/chapter-source.entity';
 import { Chapter } from './infrastructure/database/entities/chapter.entity';
 import { Cover } from './infrastructure/database/entities/cover.entity';
 import { Page } from './infrastructure/database/entities/page.entity';
@@ -145,6 +149,7 @@ import { SanitizeHtmlAdapter } from './infrastructure/sanitizers/sanitize-html.a
 			Cover,
 			BookDescription,
 			ScanGroup,
+			ChapterSource,
 		]),
 		forwardRef(() => AuthModule),
 		BullModule.registerQueue(
@@ -270,11 +275,16 @@ import { SanitizeHtmlAdapter } from './infrastructure/sanitizers/sanitize-html.a
 			useClass: TypeOrmScanGroupRepositoryAdapter,
 		},
 		{
+			provide: I_CHAPTER_SOURCE_REPOSITORY,
+			useClass: TypeOrmChapterSourceRepositoryAdapter,
+		},
+		{
 			provide: I_UNIT_OF_WORK,
 			useClass: TypeOrmUnitOfWorkAdapter,
 		},
 		BooksService,
 		ScanGroupService,
+		ChapterSourceService,
 		CoverSelectionService,
 		BookScrapingEvents,
 		BookInitEvents,

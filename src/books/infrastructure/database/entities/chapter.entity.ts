@@ -168,6 +168,10 @@ export class Chapter {
 	})
 	isFinal: boolean;
 
+	/** Some page was uploaded by a person since the chapter was last scraped. */
+	@Column({ type: 'boolean', default: false })
+	manualPages: boolean;
+
 	@CreateDateColumn()
 	createdAt: Date;
 

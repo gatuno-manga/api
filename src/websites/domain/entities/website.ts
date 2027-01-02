@@ -11,6 +11,7 @@ export class Website {
 	chapterExtractScript: string | null;
 	concurrencyLimit: number | null;
 	coverPriority: number;
+	chapterPriority: number;
 	blacklistTerms: string[] | null;
 	whitelistTerms: string[] | null;
 	useNetworkInterception: boolean;

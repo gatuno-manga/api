@@ -60,6 +60,13 @@ export class ScanGroupService {
 		await this.scanGroupRepository.credit(credits);
 	}
 
+	/** Answers the ids of the groups that a website gives for one chapter. */
+	async findOrCreateIds(scanGroups: unknown): Promise<string[]> {
+		const groups = this.readGroups(scanGroups);
+		if (groups.length === 0) return [];
+		return [...(await this.idsByName(groups)).values()];
+	}
+
 	private groupsByChapterUrl(
 		chapters: CreditedChapter[],
 	): Map<string, Omit<ScanGroup, 'id'>[]> {

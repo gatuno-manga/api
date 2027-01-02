@@ -32,10 +32,7 @@ import { Book } from '@books/domain/entities/book';
 import { Cover } from '@books/domain/entities/cover';
 import { ContentFormat } from '@books/domain/enums/content-format.enum';
 import { ScrapingStatus } from '@books/domain/enums/scrapingStatus.enum';
-import {
-	ChapterScrapingSharedService,
-	pendingChapterRequestKey,
-} from '@books/infrastructure/jobs/chapter-scraping.shared';
+import { ChapterScrapingSharedService } from '@books/infrastructure/jobs/chapter-scraping.shared';
 import { StorageBucket } from '@common/enum/storage-bucket.enum';
 import { MediaUrlService } from '@common/services/media-url.service';
 import { replaceHtmlUrls } from '@common/utils/html.utils';
@@ -410,7 +407,7 @@ export class BooksKafkaConsumer {
 					this.logger.error(
 						`Scraping do capítulo ${chapterId} falhou: ${reason}`,
 					);
-					await this.chapterScrapingShared.failChapterScraping(
+					await this.chapterScrapingShared.failSource(
 						chapterId,
 						reason,
 					);
@@ -429,9 +426,10 @@ export class BooksKafkaConsumer {
 					`Erro ao processar finalização do capítulo ${chapterId}: ${error instanceof Error ? error.message : String(error)}`,
 				);
 			} finally {
-				await this.redisService
-					.getClient()
-					.del(pendingChapterRequestKey(chapterId));
+				await this.chapterScrapingShared.releasePendingRequest(
+					chapterId,
+					data.jobId || data.job_id,
+				);
 			}
 		}
 	}
@@ -685,18 +683,16 @@ export class BooksKafkaConsumer {
 			);
 
 			try {
-				await this.chapterScrapingShared.failChapterScraping(
-					chapterId,
-					reason,
-				);
+				await this.chapterScrapingShared.failSource(chapterId, reason);
 			} catch (error) {
 				this.logger.error(
 					`Erro ao marcar falha do capítulo ${chapterId}: ${error instanceof Error ? error.message : String(error)}`,
 				);
 			} finally {
-				await this.redisService
-					.getClient()
-					.del(pendingChapterRequestKey(chapterId));
+				await this.chapterScrapingShared.releasePendingRequest(
+					chapterId,
+					data.jobId,
+				);
 			}
 		}
 	}

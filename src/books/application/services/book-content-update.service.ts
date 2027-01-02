@@ -7,6 +7,7 @@ import {
 	IChapterRepository,
 	I_CHAPTER_REPOSITORY,
 } from '@books/application/ports/chapter-repository.interface';
+import { ListedSource } from '@books/application/ports/chapter-source-repository.interface';
 import {
 	ICoverRepository,
 	I_COVER_REPOSITORY,
@@ -26,6 +27,7 @@ import { ClientKafka } from '@nestjs/microservices';
 import { WebsiteService } from '@websites/application/services/website.service';
 import { normalizeUrl } from 'src/common/utils/url.utils';
 import { v7 as uuidv7 } from 'uuid';
+import { ChapterSourceService } from './chapter-source.service';
 import { CoverSelectionService } from './cover-selection.service';
 import { ScanGroupService, ScrapedScanGroup } from './scan-group.service';
 
@@ -67,6 +69,7 @@ export class BookContentUpdateService implements OnModuleInit {
 		private readonly redisService: RedisService,
 		private readonly scanGroupService: ScanGroupService,
 		private readonly coverSelectionService: CoverSelectionService,
+		private readonly chapterSourceService: ChapterSourceService,
 	) {}
 
 	onModuleInit() {
@@ -180,6 +183,7 @@ export class BookContentUpdateService implements OnModuleInit {
 		const existingUrls = new Set([
 			...book.chapters.map((ch) => normalizeUrl(ch.originalUrl)),
 			...alreadyCreatedChapters.map((ch) => normalizeUrl(ch.originalUrl)),
+			...(await this.findAlternativeUrls(book, scrapedChapters)),
 		]);
 
 		const newChapters = scrapedChapters.filter(
@@ -193,13 +197,17 @@ export class BookContentUpdateService implements OnModuleInit {
 
 		this.logger.log(`Found ${newChapters.length} new chapters`);
 
-		const existingIndexesByLang = await this.getExistingChapterIndexes(
-			book.id,
-			// The query below only returns the chapters in the default language.
-			[...book.chapters, ...alreadyCreatedChapters],
-		);
+		const existingChapters = [
+			// This query only returns the chapters in the default language.
+			...(await this.chapterRepository.findByBookId(book.id)),
+			...book.chapters,
+			...alreadyCreatedChapters,
+		];
+		const existingIndexesByLang =
+			this.getExistingChapterIndexes(existingChapters);
 
 		const chaptersToCreate: Chapter[] = [];
+		const listed: ScrapedChapter[] = [];
 		for (const scraped of newChapters) {
 			const lang = scraped.languageCode || DEFAULT_LANGUAGE_CODE;
 			let existingIndexes = existingIndexesByLang.get(lang);
@@ -207,10 +215,7 @@ export class BookContentUpdateService implements OnModuleInit {
 				existingIndexes = new Set();
 				existingIndexesByLang.set(lang, existingIndexes);
 			}
-			const scrapedIndex =
-				typeof scraped.index === 'string'
-					? Number.parseFloat(scraped.index)
-					: scraped.index;
+			const scrapedIndex = this.parseIndex(scraped);
 
 			if (
 				typeof scrapedIndex === 'number' &&
@@ -220,6 +225,7 @@ export class BookContentUpdateService implements OnModuleInit {
 				this.logger.debug(
 					`Skipping chapter ${scraped.title} - index ${scrapedIndex} already exists`,
 				);
+				listed.push({ ...scraped, index: scrapedIndex });
 				continue;
 			}
 
@@ -246,6 +252,7 @@ export class BookContentUpdateService implements OnModuleInit {
 
 			chaptersToCreate.push(chapter);
 			existingIndexes.add(nextIndex);
+			listed.push({ ...scraped, index: scrapedIndex });
 		}
 
 		let createdChapters: Chapter[] = [];
@@ -262,24 +269,88 @@ export class BookContentUpdateService implements OnModuleInit {
 			this.emitUpdateEvents(book, createdChapters, 0);
 		}
 
+		await this.keepListed(
+			[...existingChapters, ...createdChapters],
+			listed,
+		);
+
 		return createdChapters;
 	}
 
-	private async getExistingChapterIndexes(
-		bookId: string,
-		additionalChapters: Chapter[],
-	): Promise<Map<string, Set<number>>> {
-		const chapters = await this.chapterRepository.findByBookId(bookId);
+	private parseIndex({ index }: ScrapedChapter): number | undefined {
+		return typeof index === 'string' ? Number.parseFloat(index) : index;
+	}
 
+	/**
+	 * The pages that already are alternatives of a chapter. One whose website
+	 * corrected its index belongs to another chapter, so it stops being one, but
+	 * only once no chapter uses it: the index would be lost with the row.
+	 */
+	private async findAlternativeUrls(
+		book: Book,
+		scrapedChapters: ScrapedChapter[],
+	): Promise<string[]> {
+		// A website may list one page for two chapters.
+		const indexesByUrl = new Map<string, number[]>();
+		for (const scraped of scrapedChapters) {
+			const index = this.parseIndex(scraped);
+			if (index === undefined || !Number.isFinite(index)) continue;
+			const url = normalizeUrl(scraped.url);
+			indexesByUrl.set(url, [...(indexesByUrl.get(url) ?? []), index]);
+		}
+		const currentUrls = new Set(
+			book.chapters.map(({ originalUrl }) => normalizeUrl(originalUrl)),
+		);
+		const isCorrected = ({ url, listedIndex }: ListedSource) => {
+			if (currentUrls.has(normalizeUrl(url))) return false;
+			const indexes = indexesByUrl.get(normalizeUrl(url));
+			if (listedIndex === null || !indexes) return false;
+			return !indexes.includes(listedIndex);
+		};
+
+		const sources = await this.chapterSourceService.findByBookId(book.id);
+		await this.chapterSourceService.forget(sources.filter(isCorrected));
+		return sources
+			.filter((source) => !isCorrected(source))
+			.map(({ url }) => normalizeUrl(url));
+	}
+
+	/** The page of a new chapter too, whose index its website may correct. */
+	private async keepListed(
+		chapters: Chapter[],
+		listed: ScrapedChapter[],
+	): Promise<void> {
+		const positionOf = ({
+			languageCode,
+			index,
+		}: Pick<ScrapedChapter, 'languageCode' | 'index'>) =>
+			`${languageCode || DEFAULT_LANGUAGE_CODE}:${Number(index)}`;
+		const idByPosition = new Map(
+			chapters.map((chapter) => [positionOf(chapter), chapter.id]),
+		);
+
+		await this.chapterSourceService.keepListed(
+			listed.flatMap((scraped) => {
+				const chapterId = idByPosition.get(positionOf(scraped));
+				if (!chapterId) return [];
+				return [
+					{
+						chapterId,
+						url: normalizeUrl(scraped.url),
+						listedIndex: Number(scraped.index),
+						scanGroups: scraped.scanGroups ?? null,
+					},
+				];
+			}),
+		);
+	}
+
+	private getExistingChapterIndexes(
+		chapters: Chapter[],
+	): Map<string, Set<number>> {
 		const map = new Map<string, Set<number>>();
 
 		for (const ch of chapters) {
-			const lang = ch.languageCode || DEFAULT_LANGUAGE_CODE;
-			if (!map.has(lang)) map.set(lang, new Set());
-			map.get(lang)?.add(Number.parseFloat(ch.index.toString()));
-		}
-
-		for (const ch of additionalChapters) {
 			const lang = ch.languageCode || DEFAULT_LANGUAGE_CODE;
 			if (!map.has(lang)) map.set(lang, new Set());
 			map.get(lang)?.add(Number(ch.index));

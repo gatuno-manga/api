@@ -101,6 +101,8 @@ export class TypeOrmChapterRepositoryAdapter implements IChapterRepository {
 			updateData.scrapingStatus = data.scrapingStatus;
 		if (data.retries !== undefined) updateData.retries = data.retries;
 		if (data.isFinal !== undefined) updateData.isFinal = data.isFinal;
+		if (data.manualPages !== undefined)
+			updateData.manualPages = data.manualPages;
 
 		await this.repository.update(id, updateData);
 	}

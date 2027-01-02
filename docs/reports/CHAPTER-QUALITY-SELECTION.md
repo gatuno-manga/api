@@ -2,8 +2,8 @@
 
 | Campo | Valor |
 |-------|-------|
-| **Status** | ❌ Não iniciado — especificação da issue #223; nenhum código de produção foi escrito |
-| **Cobertura** | ~0 % (0 de 6 tarefas) |
+| **Status** | 🟡 Em andamento — F1 implementada, com as diferenças da seção 2.6; F2 a F5 não iniciadas |
+| **Cobertura** | ~17 % (1 de 6 tarefas) |
 | **Esforço** | 10,5–14,5 dias-dev para o escopo completo; 2–2,5 d para o mínimo viável |
 | **Depende de** | Nada para F1 e F2; F3 depende de F1, de F2 e da issue #114 |
 
@@ -159,8 +159,8 @@ fonte quase não aparece. Nos arquivos de entrada a diferença é de 2,3 vezes (
 
 | Onde | Mudança | *Migration* |
 |---|---|---|
-| `websites` | `qualityPriority int not null default 0` | Sim |
-| `chapter_sources` | **novo**: `id`, `chapterId`, `websiteId`, `url`, `scanGroups` (JSON, como veio da raspagem), `triedAt`; único em `chapterId` + `url` | Sim |
+| `websites` | `chapterPriority int not null default 0` | Sim |
+| `chapter_sources` | **novo**: `id`, `chapterId`, `url`, `listedIndex`, `specificSelector`, `scanGroups` (JSON, como veio da raspagem), `failedAt`; único em `chapterId` + `url`. `triedAt` entra com F3 | Sim |
 | `chapter_upgrades` | **novo**: `id`, `chapterId`, `sourceId`, `status`, `decision`, `failureReason`, `previousUrl`, `previousSelector`, `previousScanGroupIds`, `expiresAt` | Sim |
 | `chapter_upgrade_pages` | **novo**: `upgradeId`, `role` (`candidate` ou `previous`), `index`, `path`, `metadata`; índice em `path` | Sim |
 | `chapters` | `manualPages boolean not null default false`, verdadeiro nos envios (`book-upload.service.ts`) e falso quando `replaceChapterPages` troca todas as páginas; o índice único de `chapter.entity.ts:28` permanece | Sim |
@@ -237,13 +237,30 @@ O contrato com o *scraper* não muda. A lista de capítulos do livro já traz `u
 - **Não aprender a prioridade automaticamente agora.** Sem os dados de `chapter_upgrades`, seria
   um palpite.
 
+### 2.6 O que F1 mudou em relação à proposta
+
+- **A prioridade também vale no primeiro *download*.** O campo se chama `chapterPriority`, porque a capa
+  ganhou a sua, `coverPriority`. Um capítulo sem páginas é baixado do site com o maior valor.
+- **Espera de até 60 s.** Se um site com prioridade maior ainda não listou o capítulo, o *download*
+  espera, e depois usa o melhor site conhecido.
+- **Uma falha troca de site.** `failedAt` guarda a última falha de cada fonte, e a próxima tentativa usa
+  outra. Só conta a resposta do *scraper*: uma falha do Kafka não diz nada sobre o site. Um
+  *download* concluído apaga as falhas.
+- **Sem `websiteId`.** O site sai do *host* da URL, como no resto do código, e acompanha uma mudança de
+  cadastro.
+- **Com `listedIndex`.** O índice com que o site listou a página. Se ele muda depois, o site corrigiu a
+  numeração: a página deixa de ser fonte do capítulo antigo e vai para o certo, que é criado se faltar.
+  Enquanto um capítulo usa a página, nada muda; a correção vale quando ele passar para outra. A página
+  que criou um capítulo antes desta mudança não tem o índice guardado, então a correção dela não é vista.
+- **Com `specificSelector`.** Sem ele, voltar a uma fonte perderia o seletor do capítulo.
+
 ---
 
 ## 3. Plano de implementação
 
 | Fase | Conteúdo | Esforço |
 |---|---|---|
-| **F1** | `qualityPriority`, `chapter_sources` e `manualPages` (marcar e limpar); `syncChapters` grava a URL e os grupos hoje descartados | 2–2,5 d |
+| **F1** | `chapterPriority`, `chapter_sources` e `manualPages` (marcar e limpar); `syncChapters` grava a URL e os grupos hoje descartados | 2–2,5 d |
 | **F2** | Função pura no domínio: nota por capítulo e decisão por par | 1–1,5 d |
 | **F3** | *Upgrade* pedido pelo administrador, com filtro de prioridade: baixa, compara e mostra o resultado **sem trocar**; recusa, prazos e *job* que apaga os arquivos | 3,5–4,5 d |
 | **F4** | Confirmar a troca e desfazer, com páginas salvas e progresso de leitura; recusar conclusão normal antiga | 3–4 d |
@@ -259,11 +276,11 @@ um novo *scrape* do livro.
 
 ```bash
 gh issue create --title "books: keep the alternate source URLs of a chapter" \
-  --body "Boundary: qualityPriority on websites, chapter_sources table, manualPages on chapters set by uploads and cleared when every page is replaced, syncChapters writes the source it skips, with its scan groups. No download, no replacement. Refs #223"
+  --body "Boundary: chapterPriority on websites, chapter_sources table, manualPages on chapters set by uploads and cleared when every page is replaced, syncChapters writes the source it skips, with its scan groups. No download, no replacement. Refs #223"
 gh issue create --title "books: score and compare chapter versions from Page.metadata" \
   --body "Boundary: pure domain functions with the formula and rules of docs/reports/CHAPTER-QUALITY-SELECTION.md section 2.2 and the ten pairs of 2.3 as tests. No query of pairs: they only exist after the next task. Refs #223"
 gh issue create --title "books: download a better source of a chapter and compare it" \
-  --body "Boundary: chapter_upgrades and chapter_upgrade_pages, admin trigger, qualityPriority filter, triedAt as information for the admin, who may ask again, one open upgrade per chapter, only for READY chapters with no pending request, rules 4 and 5 checked before the request, upgrade- job ids, late and split images, copy of both versions, refusal, expiry and file deletion. Shows the result and never replaces pages. Depends on the two above and on #114. Refs #223"
+  --body "Boundary: chapter_upgrades and chapter_upgrade_pages, admin trigger, chapterPriority filter, triedAt as information for the admin, who may ask again, one open upgrade per chapter, only for READY chapters with no pending request, rules 4 and 5 checked before the request, upgrade- job ids, late and split images, copy of both versions, refusal, expiry and file deletion. Shows the result and never replaces pages. Depends on the two above and on #114. Refs #223"
 gh issue create --title "books: apply and undo the upgrade of a chapter" \
   --body "Boundary: replacement in one transaction with previous pages, originalUrl, selector and scan group credits; explicit override of rules 1 to 3; undo for 30 days, refused when the pages changed since; both only for READY chapters with no pending request; saved pages and reading progress move to the same fraction of the chapter in the same transaction; a stale ordinary completion of a READY chapter is ignored by jobId. Refs #223"
 gh issue create -R gatuno-manga/file-processor --title "metadata: publish the size of the received file" \
@@ -346,7 +363,7 @@ gh issue create --title "books: score chapters by the size of the received files
 
 | Arquivo | Mudança |
 |---|---|
-| `src/websites/infrastructure/database/entities/website.entity.ts` | `qualityPriority` |
+| `src/websites/infrastructure/database/entities/website.entity.ts` | `chapterPriority` |
 | `src/books/infrastructure/database/entities/chapter-source.entity.ts` | **novo** |
 | `src/books/infrastructure/database/entities/chapter-upgrade.entity.ts` | **novo** |
 | `src/books/infrastructure/database/entities/chapter-upgrade-page.entity.ts` | **novo** |
@@ -360,7 +377,7 @@ gh issue create --title "books: score chapters by the size of the received files
 | `src/books/infrastructure/jobs/chapter-scraping.shared.ts` | Ignora a conclusão normal antiga |
 | `src/books/infrastructure/messaging/books-kafka.consumer.ts` | Encaminha conclusão e falha pelo prefixo do `jobId` |
 | `src/books/infrastructure/http/controllers/` | **novo**: rotas do administrador |
-| `src/websites/application/dto/` | `qualityPriority` |
+| `src/websites/application/dto/` | `chapterPriority` |
 | `src/common/domain/value-objects/image-metadata.vo.ts` | `sourceSizeBytes` (F5) |
 | `src/files/application/strategies/image-update/books-image-update.strategy.ts` | Atualiza as páginas candidatas |
 | `src/files/application/services/file-cleanup.service.ts` | Reconhece `chapter_upgrade_pages` |

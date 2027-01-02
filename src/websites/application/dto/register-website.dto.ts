@@ -229,6 +229,18 @@ Example output:
 
 	@ApiPropertyOptional({
 		description:
+			'A new chapter is downloaded from the website with the highest value when a book has several sources. Another source is used when it fails',
+		example: 10,
+		default: 0,
+		minimum: 0,
+	})
+	@IsOptional()
+	@IsInt()
+	@Min(0)
+	chapterPriority?: number;
+
+	@ApiPropertyOptional({
+		description:
 			'Blacklist terms: URLs containing these terms will be ignored',
 		example: ['logo', 'icon', 'avatar', 'ads', 'banner', 'sprite', '.gif'],
 		type: [String],

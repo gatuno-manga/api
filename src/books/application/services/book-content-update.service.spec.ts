@@ -12,6 +12,7 @@ import { ClientKafka } from '@nestjs/microservices';
 import { Test, TestingModule } from '@nestjs/testing';
 import { WebsiteService } from '@websites/application/services/website.service';
 import { BookContentUpdateService } from './book-content-update.service';
+import { ChapterSourceService } from './chapter-source.service';
 import { CoverSelectionService } from './cover-selection.service';
 import { ScanGroupService } from './scan-group.service';
 
@@ -55,6 +56,11 @@ describe('BookContentUpdateService', () => {
 
 	const mockScanGroupService = { creditChapters: jest.fn() };
 	const mockCoverSelectionService = { selectPreferred: jest.fn() };
+	const mockChapterSourceService = {
+		findByBookId: jest.fn(),
+		forget: jest.fn(),
+		keepListed: jest.fn(),
+	};
 
 	const mockRedisService = {
 		getClient: jest.fn().mockReturnValue({
@@ -65,6 +71,7 @@ describe('BookContentUpdateService', () => {
 
 	beforeEach(async () => {
 		jest.clearAllMocks();
+		mockChapterSourceService.findByBookId.mockResolvedValue([]);
 		const module: TestingModule = await Test.createTestingModule({
 			providers: [
 				BookContentUpdateService,
@@ -83,6 +90,10 @@ describe('BookContentUpdateService', () => {
 				{
 					provide: CoverSelectionService,
 					useValue: mockCoverSelectionService,
+				},
+				{
+					provide: ChapterSourceService,
+					useValue: mockChapterSourceService,
 				},
 			],
 		}).compile();
@@ -147,6 +158,180 @@ describe('BookContentUpdateService', () => {
 					title: 'Chapter 2 (New)',
 				}),
 			);
+		});
+
+		it('keeps the page of another website as an alternative of the chapter it has in common', async () => {
+			const scanGroups = [{ name: 'Beta' }];
+			mockChapterRepository.findByBookId.mockResolvedValue([
+				{
+					id: 'ch-1',
+					index: '1.00000',
+					languageCode: 'pt-BR',
+					originalUrl: 'http://a.com/1',
+				},
+			]);
+
+			await service.syncChapters(
+				{ id: 'book-1', chapters: [] as Chapter[] } as Book,
+				[
+					{
+						url: 'http://b.com/1/',
+						index: 1,
+						languageCode: 'pt-BR',
+						scanGroups,
+					},
+				],
+			);
+
+			expect(mockChapterSourceService.keepListed).toHaveBeenCalledWith([
+				{
+					chapterId: 'ch-1',
+					url: 'http://b.com/1',
+					listedIndex: 1,
+					scanGroups,
+				},
+			]);
+		});
+
+		// Its website may correct the index once another page is the source.
+		it.each([
+			['the index that the website gave', '7', [7]],
+			['no index that the website did not give', undefined, []],
+		])(
+			'keeps for the page of a new chapter %s',
+			async (_case, index, kept) => {
+				mockChapterRepository.findByBookId.mockResolvedValue([]);
+				mockChapterRepository.create.mockImplementation((dto) => dto);
+				mockChapterRepository.saveAll.mockImplementation(
+					async (entities) =>
+						entities.map((entity: Chapter) => ({
+							...entity,
+							id: 'ch-7',
+						})),
+				);
+
+				await service.syncChapters(
+					{ id: 'book-1', chapters: [] as Chapter[] } as Book,
+					[
+						{
+							url: 'http://a.com/7/',
+							index: index as unknown as number,
+						},
+					],
+				);
+
+				expect(
+					mockChapterSourceService.keepListed,
+				).toHaveBeenCalledWith(
+					kept.map((listedIndex) => ({
+						chapterId: 'ch-7',
+						url: 'http://a.com/7',
+						listedIndex,
+						scanGroups: null,
+					})),
+				);
+			},
+		);
+
+		it.each([
+			['without an index', 10, undefined],
+			// An administrator may have changed the index of the chapter since.
+			['with the index of the list', 10, '10'],
+			['that the chapter left', null, 11],
+		])(
+			'does not create a second chapter from an alternative page %s',
+			async (_case, listedIndex, index) => {
+				mockChapterSourceService.findByBookId.mockResolvedValue([
+					// A page that a chapter left keeps the form that it had there.
+					{ id: 's1', url: 'http://www.b.com/x/', listedIndex },
+				]);
+				mockChapterRepository.findByBookId.mockResolvedValue([]);
+
+				const created = await service.syncChapters(
+					{ id: 'book-1', chapters: [] as Chapter[] } as Book,
+					[{ url: 'http://b.com/x', index: index as number }],
+				);
+
+				expect(created).toEqual([]);
+				expect(mockChapterSourceService.forget).toHaveBeenCalledWith(
+					[],
+				);
+			},
+		);
+
+		it('keeps a page that a website lists for two chapters as a source of both', async () => {
+			mockChapterSourceService.findByBookId.mockResolvedValue([
+				{ id: 's1', url: 'http://b.com/1-2', listedIndex: 1 },
+				{ id: 's2', url: 'http://b.com/1-2', listedIndex: 2 },
+			]);
+
+			await service.syncChapters(
+				{ id: 'book-1', chapters: [] as Chapter[] } as Book,
+				[
+					{ url: 'http://b.com/1-2', index: 1 },
+					{ url: 'http://b.com/1-2', index: 2 },
+				],
+			);
+
+			expect(mockChapterSourceService.forget).toHaveBeenCalledWith([]);
+		});
+
+		// The page would otherwise stay as a source of the wrong chapter.
+		it('creates the chapter of an alternative page whose website corrected the index', async () => {
+			const source = {
+				id: 's1',
+				url: 'http://www.b.com/x/',
+				listedIndex: 10,
+			};
+			mockChapterSourceService.findByBookId.mockResolvedValue([source]);
+			mockChapterRepository.findByBookId.mockResolvedValue([]);
+			mockChapterRepository.create.mockImplementation((dto) => dto);
+			mockChapterRepository.saveAll.mockImplementation(
+				async (entities) => entities,
+			);
+
+			const created = await service.syncChapters(
+				{
+					id: 'book-1',
+					chapters: [
+						{
+							id: 'c10',
+							index: 10,
+							originalUrl: 'http://a.com/10',
+						},
+					],
+				} as Book,
+				[{ url: 'http://b.com/x', index: 11 }],
+			);
+
+			expect(mockChapterSourceService.forget).toHaveBeenCalledWith([
+				source,
+			]);
+			expect(created.map(({ index }) => index)).toEqual([11]);
+		});
+
+		// Without the row, nothing would tell later that the index was corrected.
+		it('keeps the source that a chapter uses when its website corrects the index', async () => {
+			mockChapterSourceService.findByBookId.mockResolvedValue([
+				{ id: 's1', url: 'http://www.b.com/x/', listedIndex: 10 },
+			]);
+
+			const created = await service.syncChapters(
+				{
+					id: 'book-1',
+					chapters: [
+						{
+							id: 'c10',
+							index: 10,
+							originalUrl: 'http://www.b.com/x/',
+						},
+					],
+				} as Book,
+				[{ url: 'http://b.com/x', index: 11 }],
+			);
+
+			expect(mockChapterSourceService.forget).toHaveBeenCalledWith([]);
+			expect(created).toEqual([]);
 		});
 
 		// The database allows one chapter per index and language, and one conflict
