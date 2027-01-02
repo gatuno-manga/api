@@ -2,6 +2,7 @@ import { INestApplication } from '@nestjs/common';
 import { ContentType } from 'src/books/domain/enums/content-type.enum';
 import { Book } from 'src/books/infrastructure/database/entities/book.entity';
 import { Chapter } from 'src/books/infrastructure/database/entities/chapter.entity';
+import { SensitiveContent } from 'src/books/infrastructure/database/entities/sensitive-content.entity';
 import request from 'supertest';
 import { DataSource } from 'typeorm';
 import { v7 as uuidv7 } from 'uuid';
@@ -17,6 +18,11 @@ describe('Chapter read state (e2e)', () => {
 	let token: string;
 	let userId: string;
 	const bookId = uuidv7();
+	const blockedBookId = uuidv7();
+	const deletedBookId = uuidv7();
+	const blockedId = uuidv7();
+	const orphanId = uuidv7();
+	const sensitiveContentId = uuidv7();
 	// One chapter per scenario, so no test depends on another's state.
 	const chapterIds = Array.from({ length: 6 }, () => uuidv7());
 	const [restGetId, gqlGetId, restMarkId, gqlMarkId, gqlBatchId, barrierId] =
@@ -89,13 +95,49 @@ describe('Chapter read state (e2e)', () => {
 				book: { id: bookId },
 			})),
 		);
+
+		// A visitor-level account has no right to a weight 99 book.
+		await dataSource.getRepository(SensitiveContent).save({
+			id: sensitiveContentId,
+			name: `e2e-${sensitiveContentId}`,
+			weight: 99,
+		});
+		await dataSource.getRepository(Book).save([
+			{
+				id: blockedBookId,
+				title: `E2E blocked ${blockedBookId}`,
+				sensitiveContent: [{ id: sensitiveContentId }],
+			},
+			{ id: deletedBookId, title: `E2E deleted ${deletedBookId}` },
+		]);
+		await dataSource.getRepository(Chapter).save(
+			[
+				[blockedId, blockedBookId],
+				[orphanId, deletedBookId],
+			].map(([id, book]) => ({
+				id,
+				index: 1,
+				languageCode: 'en',
+				contentType: ContentType.TEXT,
+				content: 'text',
+				book: { id: book },
+			})),
+		);
+		await dataSource.getRepository(Book).softDelete(deletedBookId);
 	});
 
 	afterAll(async () => {
 		try {
 			// chapters_read rows go with the chapters (ON DELETE CASCADE).
-			await dataSource?.getRepository(Chapter).delete(chapterIds);
-			await dataSource?.getRepository(Book).delete(bookId);
+			await dataSource
+				?.getRepository(Chapter)
+				.delete([...chapterIds, blockedId, orphanId]);
+			await dataSource
+				?.getRepository(Book)
+				.delete([bookId, blockedBookId, deletedBookId]);
+			await dataSource
+				?.getRepository(SensitiveContent)
+				.delete(sensitiveContentId);
 			// Best effort: other tables may still reference the user.
 			if (userId) {
 				await dataSource
@@ -209,6 +251,70 @@ describe('Chapter read state (e2e)', () => {
 		);
 		expect(cleared.body.errors).toBeUndefined();
 		await eventuallyRead(gqlBatchId, false);
+	});
+
+	it.each(['read', 'unread'])(
+		'POST /chapters/batch/%s says with a code why each item was refused',
+		async (action) => {
+			const missingId = uuidv7();
+			const response = await auth(
+				request(server()).post(`/api/chapters/batch/${action}`),
+			).send([
+				barrierId,
+				missingId,
+				orphanId,
+				blockedId,
+				'nonsense',
+				null,
+			]);
+
+			expect(response.status).toBe(201);
+			const results: { success: boolean; reason?: string }[] =
+				response.body.data ?? response.body;
+			expect(
+				results.map(({ success, reason }) => reason ?? success),
+			).toEqual([
+				true,
+				'chapter_not_found',
+				'chapter_not_found',
+				'chapter_forbidden',
+				'invalid',
+				'invalid',
+			]);
+			expect(await isRead(blockedId)).toBe(false);
+			expect(await isRead(orphanId)).toBe(false);
+		},
+	);
+
+	it('the single-chapter routes answer 403 and 404', async () => {
+		for (const method of ['post', 'delete'] as const) {
+			const blocked = await auth(
+				request(server())[method](`/api/chapters/${blockedId}/read`),
+			);
+			const orphan = await auth(
+				request(server())[method](`/api/chapters/${orphanId}/read`),
+			);
+			expect([blocked.status, orphan.status]).toEqual([403, 404]);
+		}
+	});
+
+	it('GraphQL batch items carry the reason', async () => {
+		const response = await graphql(
+			'mutation ($ids: [ID!]!) { markChaptersRead(chapterIds: $ids) { reason error } }',
+			{ ids: [blockedId, orphanId] },
+		);
+
+		expect(response.body.errors).toBeUndefined();
+		expect(response.body.data.markChaptersRead).toEqual([
+			{
+				reason: 'chapter_forbidden',
+				error: `Chapter with id ${blockedId} is blocked by access policy`,
+			},
+			{
+				reason: 'chapter_not_found',
+				error: `Chapter with id ${orphanId} not found`,
+			},
+		]);
 	});
 
 	it('an anonymous caller gets read: null and cannot mark', async () => {

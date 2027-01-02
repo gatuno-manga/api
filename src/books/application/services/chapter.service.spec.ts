@@ -239,6 +239,115 @@ describe('ChapterService', () => {
 		});
 	});
 
+	describe('marking read and unread', () => {
+		const ids = {
+			open: '019a0000-0000-7000-8000-000000000001',
+			sensitive: '019a0000-0000-7000-8000-000000000018',
+			orphan: '019a0000-0000-7000-8000-000000000002',
+			missing: '019a0000-0000-7000-8000-000000000003',
+		};
+		const marks = {
+			[ids.open]: { ...chapter, id: ids.open },
+			[ids.sensitive]: { ...sensitiveChapter, id: ids.sensitive },
+			// A deleted book leaves its chapters, and the join finds no book.
+			[ids.orphan]: { ...chapter, id: ids.orphan, book: null },
+		};
+
+		beforeEach(() => {
+			chapterRepository.findOne.mockImplementation(
+				async ({ where }: { where: { id: string } }) =>
+					marks[where.id] ?? null,
+			);
+			chapterReadRepository.create.mockImplementation((value) => value);
+		});
+
+		describe.each([
+			['markChaptersAsRead', 'save'],
+			['markChaptersAsUnread', 'delete'],
+		] as const)('%s', (method, write) => {
+			it('marks a readable chapter and gives no reason', async () => {
+				const [result] = await service[method]([ids.open], 'user-1');
+
+				expect(result.success).toBe(true);
+				expect(result).not.toHaveProperty('reason');
+				expect(chapterReadRepository[write]).toHaveBeenCalledTimes(1);
+			});
+
+			it.each([
+				[
+					'a chapter that does not exist',
+					ids.missing,
+					'chapter_not_found',
+					`Chapter with id ${ids.missing} not found`,
+				],
+				[
+					'a chapter of a deleted book',
+					ids.orphan,
+					'chapter_not_found',
+					`Chapter with id ${ids.orphan} not found`,
+				],
+				[
+					'a chapter the reader may not access',
+					ids.sensitive,
+					'chapter_forbidden',
+					`Chapter with id ${ids.sensitive} is blocked by access policy`,
+				],
+				[
+					'an item that is not an id',
+					'chapter-1',
+					'invalid',
+					'Chapter with id chapter-1 not found',
+				],
+				[
+					'a missing item',
+					null as unknown as string,
+					'invalid',
+					'Chapter with id null not found',
+				],
+			])('refuses %s', async (_case, id, reason, error) => {
+				await expect(service[method]([id], 'user-1')).resolves.toEqual([
+					{ chapterId: id, success: false, reason, error },
+				]);
+				expect(chapterReadRepository[write]).not.toHaveBeenCalled();
+			});
+
+			it('asks the client to retry an unexpected failure, and goes on', async () => {
+				chapterReadRepository[write].mockRejectedValueOnce(
+					new Error('connection lost'),
+				);
+
+				const results = await service[method](
+					[ids.open, ids.open],
+					'user-1',
+				);
+
+				expect(results[0]).toEqual({
+					chapterId: ids.open,
+					success: false,
+					reason: 'temporary_failure',
+					error: 'connection lost',
+				});
+				expect(results[1].success).toBe(true);
+			});
+		});
+
+		it('marks a sensitive chapter for a reader whose limit covers it', async () => {
+			const [result] = await service.markChaptersAsRead(
+				[ids.sensitive],
+				'user-1',
+				18,
+			);
+
+			expect(result.success).toBe(true);
+		});
+
+		it('does not return the book with the mark', async () => {
+			const mark = await service.markChapterAsRead(ids.open, 'user-1');
+
+			expect(mark.chapter).not.toHaveProperty('book');
+		});
+	});
+
 	describe('reset', () => {
 		const exhausted = (id: string) => ({
 			id,

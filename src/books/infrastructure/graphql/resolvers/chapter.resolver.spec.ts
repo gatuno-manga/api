@@ -93,6 +93,7 @@ describe('ChapterResolver', () => {
 			expect(chapterService.markChapterAsRead).toHaveBeenCalledWith(
 				'chapter-1',
 				'user-1',
+				18,
 			);
 			expect(chapterService.getChapter).toHaveBeenCalledWith(
 				'chapter-1',
@@ -121,6 +122,7 @@ describe('ChapterResolver', () => {
 			expect(chapterService.markChapterAsUnread).toHaveBeenCalledWith(
 				'chapter-1',
 				'user-1',
+				18,
 			);
 			expect(chapterService.getChapter).toHaveBeenCalledWith(
 				'chapter-1',
@@ -134,18 +136,29 @@ describe('ChapterResolver', () => {
 		it('markChaptersRead returns one result per id', async () => {
 			chapterService.markChaptersAsRead.mockResolvedValue([
 				{ chapterId: 'c1', success: true, result: {} },
-				{ chapterId: 'c2', success: false, error: 'not found' },
+				{
+					chapterId: 'c2',
+					success: false,
+					reason: 'chapter_not_found',
+					error: 'not found',
+				},
 			]);
 
 			await expect(
 				resolver.markChaptersRead(['c1', 'c2'], user),
 			).resolves.toEqual([
-				{ chapterId: 'c1', success: true, error: null },
-				{ chapterId: 'c2', success: false, error: 'not found' },
+				{ chapterId: 'c1', success: true, reason: null, error: null },
+				{
+					chapterId: 'c2',
+					success: false,
+					reason: 'chapter_not_found',
+					error: 'not found',
+				},
 			]);
 			expect(chapterService.markChaptersAsRead).toHaveBeenCalledWith(
 				['c1', 'c2'],
 				'user-1',
+				18,
 			);
 		});
 
@@ -157,11 +170,12 @@ describe('ChapterResolver', () => {
 			await expect(
 				resolver.markChaptersUnread(['c1'], user),
 			).resolves.toEqual([
-				{ chapterId: 'c1', success: true, error: null },
+				{ chapterId: 'c1', success: true, reason: null, error: null },
 			]);
 			expect(chapterService.markChaptersAsUnread).toHaveBeenCalledWith(
 				['c1'],
 				'user-1',
+				18,
 			);
 		});
 	});

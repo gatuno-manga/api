@@ -62,6 +62,13 @@ export class ChapterReadResultModel {
 	@Field()
 	success: boolean;
 
+	@Field(() => String, {
+		nullable: true,
+		description:
+			'chapter_not_found, chapter_forbidden, invalid or temporary_failure',
+	})
+	reason: string | null;
+
 	@Field(() => String, { nullable: true })
 	error: string | null;
 }

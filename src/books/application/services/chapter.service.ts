@@ -2,6 +2,7 @@ import {
 	IBookRepository,
 	I_BOOK_REPOSITORY,
 } from '@books/application/ports/book-repository.interface';
+import { ChapterReadRefusal } from '@books/domain/enums/chapter-read-refusal.enum';
 import { ContentType } from '@books/domain/enums/content-type.enum';
 import { ScrapingStatus } from '@books/domain/enums/scrapingStatus.enum';
 import { ChapterRead } from '@books/infrastructure/database/entities/chapter-read.entity';
@@ -16,6 +17,7 @@ import {
 } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { InjectRepository } from '@nestjs/typeorm';
+import { isUUID } from 'class-validator';
 import { StorageBucket } from 'src/common/enum/storage-bucket.enum';
 import { MediaUrlService } from 'src/common/services/media-url.service';
 import { UserAccessPolicyService } from 'src/users/application/use-cases/user-access-policy.service';
@@ -26,6 +28,7 @@ export interface ChapterReadBatchResult<T> {
 	chapterId: string;
 	success: boolean;
 	result?: T;
+	reason?: ChapterReadRefusal;
 	error?: string;
 }
 
@@ -230,15 +233,16 @@ export class ChapterService {
 		return chapter;
 	}
 
-	async markChapterAsRead(chapterId: string, userId: string) {
-		const chapter = await this.chapterRepository.findOne({
-			where: { id: chapterId },
-		});
-		if (!chapter) {
-			throw new NotFoundException(
-				`Chapter with id ${chapterId} not found`,
-			);
-		}
+	async markChapterAsRead(
+		chapterId: string,
+		userId: string,
+		maxWeightSensitiveContent = 0,
+	) {
+		const chapter = await this.findMarkableChapter(
+			chapterId,
+			userId,
+			maxWeightSensitiveContent,
+		);
 
 		// Verificar se já está marcado como lido
 		const existing = await this.chapterReadRepository.findOne({
@@ -266,15 +270,16 @@ export class ChapterService {
 		return chapterRead;
 	}
 
-	async markChapterAsUnread(chapterId: string, userId: string) {
-		const chapter = await this.chapterRepository.findOne({
-			where: { id: chapterId },
-		});
-		if (!chapter) {
-			throw new NotFoundException(
-				`Chapter with id ${chapterId} not found`,
-			);
-		}
+	async markChapterAsUnread(
+		chapterId: string,
+		userId: string,
+		maxWeightSensitiveContent = 0,
+	) {
+		await this.findMarkableChapter(
+			chapterId,
+			userId,
+			maxWeightSensitiveContent,
+		);
 		const result = await this.chapterReadRepository.delete({
 			chapter: { id: chapterId },
 			user: { id: userId },
@@ -285,47 +290,121 @@ export class ChapterService {
 		return result;
 	}
 
-	async markChaptersAsRead(chapterIds: string[], userId: string) {
-		const results: ChapterReadBatchResult<ChapterRead>[] = [];
-		for (const chapterId of chapterIds) {
-			try {
-				const result = await this.markChapterAsRead(chapterId, userId);
-				results.push({ chapterId, success: true, result });
-			} catch (error: unknown) {
-				results.push({
-					chapterId,
-					success: false,
-					error: this.getErrorMessage(error),
-				});
-			}
-		}
+	async markChaptersAsRead(
+		chapterIds: string[],
+		userId: string,
+		maxWeightSensitiveContent = 0,
+	) {
+		const results = await this.applyToEachChapter(chapterIds, (chapterId) =>
+			this.markChapterAsRead(
+				chapterId,
+				userId,
+				maxWeightSensitiveContent,
+			),
+		);
 		this.logger.log(
 			`Marked ${results.filter((r) => r.success).length}/${chapterIds.length} chapters as read for user ${userId}`,
 		);
 		return results;
 	}
 
-	async markChaptersAsUnread(chapterIds: string[], userId: string) {
-		const results: ChapterReadBatchResult<DeleteResult>[] = [];
-		for (const chapterId of chapterIds) {
-			try {
-				const result = await this.markChapterAsUnread(
-					chapterId,
-					userId,
-				);
-				results.push({ chapterId, success: true, result });
-			} catch (error: unknown) {
-				results.push({
-					chapterId,
-					success: false,
-					error: this.getErrorMessage(error),
-				});
-			}
-		}
+	async markChaptersAsUnread(
+		chapterIds: string[],
+		userId: string,
+		maxWeightSensitiveContent = 0,
+	) {
+		const results = await this.applyToEachChapter(chapterIds, (chapterId) =>
+			this.markChapterAsUnread(
+				chapterId,
+				userId,
+				maxWeightSensitiveContent,
+			),
+		);
 		this.logger.log(
 			`Marked ${results.filter((r) => r.success).length}/${chapterIds.length} chapters as unread for user ${userId}`,
 		);
 		return results;
+	}
+
+	/**
+	 * The chapter, without its book, when the reader may mark it: a chapter of
+	 * a deleted book is gone, and a book the reader may not access is refused.
+	 */
+	private async findMarkableChapter(
+		chapterId: string,
+		userId: string,
+		maxWeightSensitiveContent: number,
+	) {
+		const found = await this.chapterRepository.findOne({
+			where: { id: chapterId },
+			relations: { book: { tags: true, sensitiveContent: true } },
+		});
+		if (!found?.book) {
+			throw new NotFoundException(this.notFoundMessage(chapterId));
+		}
+		const { book, ...chapter } = found;
+		const readable = await this.userAccessPolicyService.canAccessBook(
+			book,
+			maxWeightSensitiveContent,
+			userId,
+		);
+		if (!readable) {
+			throw new ForbiddenException(
+				`Chapter with id ${chapterId} is blocked by access policy`,
+			);
+		}
+		return chapter;
+	}
+
+	/** One result per id, in order: a refused id does not stop the others. */
+	private async applyToEachChapter<T>(
+		chapterIds: string[],
+		apply: (chapterId: string) => Promise<T>,
+	): Promise<ChapterReadBatchResult<T>[]> {
+		const results: ChapterReadBatchResult<T>[] = [];
+		for (const chapterId of chapterIds) {
+			results.push(await this.applyToChapter(chapterId, apply));
+		}
+		return results;
+	}
+
+	private async applyToChapter<T>(
+		chapterId: string,
+		apply: (chapterId: string) => Promise<T>,
+	): Promise<ChapterReadBatchResult<T>> {
+		// The body is not validated, and a missing id would match any chapter.
+		if (!isUUID(chapterId, 'all')) {
+			return {
+				chapterId,
+				success: false,
+				reason: ChapterReadRefusal.INVALID,
+				error: this.notFoundMessage(chapterId),
+			};
+		}
+		try {
+			return { chapterId, success: true, result: await apply(chapterId) };
+		} catch (error: unknown) {
+			return {
+				chapterId,
+				success: false,
+				reason: this.getRefusal(error),
+				error: this.getErrorMessage(error),
+			};
+		}
+	}
+
+	private getRefusal(error: unknown): ChapterReadRefusal {
+		if (error instanceof NotFoundException) {
+			return ChapterReadRefusal.CHAPTER_NOT_FOUND;
+		}
+		if (error instanceof ForbiddenException) {
+			return ChapterReadRefusal.CHAPTER_FORBIDDEN;
+		}
+		return ChapterReadRefusal.TEMPORARY_FAILURE;
+	}
+
+	private notFoundMessage(chapterId: string): string {
+		return `Chapter with id ${chapterId} not found`;
 	}
 
 	async listLessPages(pages: number) {

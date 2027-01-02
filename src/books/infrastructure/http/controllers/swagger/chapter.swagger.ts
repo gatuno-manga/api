@@ -1,3 +1,4 @@
+import { ChapterReadResultDto } from '@books/application/dto/chapter-read-result.dto';
 import { applyDecorators } from '@nestjs/common';
 import { ApiBody, ApiOperation, ApiParam, ApiResponse } from '@nestjs/swagger';
 import { COMMON_RESPONSES } from 'src/common/swagger/common-responses';
@@ -71,6 +72,10 @@ export function ApiDocsMarkChapterAsRead() {
 			example: '550e8400-e29b-41d4-a716-446655440000',
 		}),
 		ApiResponse({ status: 200, description: 'Capitulo marcado como lido' }),
+		ApiResponse({
+			status: 403,
+			description: 'O usuario nao pode acessar o livro do capitulo',
+		}),
 		ApiResponse(COMMON_RESPONSES.NOT_FOUND),
 		ApiResponse(COMMON_RESPONSES.UNAUTHORIZED),
 		ApiResponse(COMMON_RESPONSES.TOO_MANY_REQUESTS),
@@ -92,6 +97,10 @@ export function ApiDocsMarkChapterAsUnread() {
 			status: 200,
 			description: 'Capitulo marcado como nao lido',
 		}),
+		ApiResponse({
+			status: 403,
+			description: 'O usuario nao pode acessar o livro do capitulo',
+		}),
 		ApiResponse(COMMON_RESPONSES.NOT_FOUND),
 		ApiResponse(COMMON_RESPONSES.UNAUTHORIZED),
 		ApiResponse(COMMON_RESPONSES.TOO_MANY_REQUESTS),
@@ -106,8 +115,10 @@ export function ApiDocsMarkChaptersAsRead() {
 				'Marca varios capitulos como lidos para o usuario atual',
 		}),
 		ApiResponse({
-			status: 200,
-			description: 'Capitulos marcados como lidos',
+			status: 201,
+			description:
+				'Um resultado por capitulo, na ordem enviada; item recusado traz reason',
+			type: [ChapterReadResultDto],
 		}),
 		ApiResponse(COMMON_RESPONSES.UNAUTHORIZED),
 	);
@@ -121,8 +132,10 @@ export function ApiDocsMarkChaptersAsUnread() {
 				'Marca varios capitulos como nao lidos para o usuario atual',
 		}),
 		ApiResponse({
-			status: 200,
-			description: 'Capitulos marcados como nao lidos',
+			status: 201,
+			description:
+				'Um resultado por capitulo, na ordem enviada; item recusado traz reason',
+			type: [ChapterReadResultDto],
 		}),
 		ApiResponse(COMMON_RESPONSES.UNAUTHORIZED),
 	);

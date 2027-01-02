@@ -62,7 +62,11 @@ export class ChapterResolver {
 		@Args('chapterId', { type: () => ID }) chapterId: string,
 		@GqlCurrentUser() user: CurrentUserDto,
 	) {
-		await this.chapterService.markChapterAsRead(chapterId, user.userId);
+		await this.chapterService.markChapterAsRead(
+			chapterId,
+			user.userId,
+			user.maxWeightSensitiveContent,
+		);
 		return {
 			...(await this.chapterService.getChapter(
 				chapterId,
@@ -80,7 +84,11 @@ export class ChapterResolver {
 		@Args('chapterId', { type: () => ID }) chapterId: string,
 		@GqlCurrentUser() user: CurrentUserDto,
 	) {
-		await this.chapterService.markChapterAsUnread(chapterId, user.userId);
+		await this.chapterService.markChapterAsUnread(
+			chapterId,
+			user.userId,
+			user.maxWeightSensitiveContent,
+		);
 		return {
 			...(await this.chapterService.getChapter(
 				chapterId,
@@ -102,6 +110,7 @@ export class ChapterResolver {
 			await this.chapterService.markChaptersAsRead(
 				chapterIds,
 				user.userId,
+				user.maxWeightSensitiveContent,
 			),
 		);
 	}
@@ -117,6 +126,7 @@ export class ChapterResolver {
 			await this.chapterService.markChaptersAsUnread(
 				chapterIds,
 				user.userId,
+				user.maxWeightSensitiveContent,
 			),
 		);
 	}
@@ -125,9 +135,10 @@ export class ChapterResolver {
 function toResultModels(
 	results: ChapterReadBatchResult<unknown>[],
 ): ChapterReadResultModel[] {
-	return results.map(({ chapterId, success, error }) => ({
+	return results.map(({ chapterId, success, reason, error }) => ({
 		chapterId,
 		success,
+		reason: reason ?? null,
 		error: error ?? null,
 	}));
 }

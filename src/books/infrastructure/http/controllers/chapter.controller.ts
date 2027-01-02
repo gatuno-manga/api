@@ -82,7 +82,11 @@ export class ChapterController {
 		@Body() chapterIds: string[],
 		@CurrentUser() user: CurrentUserDto,
 	) {
-		return this.chapterService.markChaptersAsRead(chapterIds, user.userId);
+		return this.chapterService.markChaptersAsRead(
+			chapterIds,
+			user.userId,
+			user.maxWeightSensitiveContent,
+		);
 	}
 
 	@Post('/:idChapter/read/')
@@ -94,7 +98,11 @@ export class ChapterController {
 		@Param('idChapter') idChapter: string,
 		@CurrentUser() user: CurrentUserDto,
 	) {
-		return this.chapterService.markChapterAsRead(idChapter, user.userId);
+		return this.chapterService.markChapterAsRead(
+			idChapter,
+			user.userId,
+			user.maxWeightSensitiveContent,
+		);
 	}
 
 	@Delete('/:idChapter/read/')
@@ -106,7 +114,11 @@ export class ChapterController {
 		@Param('idChapter') idChapter: string,
 		@CurrentUser() user: CurrentUserDto,
 	) {
-		return this.chapterService.markChapterAsUnread(idChapter, user.userId);
+		return this.chapterService.markChapterAsUnread(
+			idChapter,
+			user.userId,
+			user.maxWeightSensitiveContent,
+		);
 	}
 
 	@Post('batch/unread')
@@ -121,6 +133,7 @@ export class ChapterController {
 		return this.chapterService.markChaptersAsUnread(
 			chapterIds,
 			user.userId,
+			user.maxWeightSensitiveContent,
 		);
 	}
 
