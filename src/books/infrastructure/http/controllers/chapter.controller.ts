@@ -72,6 +72,19 @@ export class ChapterController {
 		return this.chapterService.resetAllChapters(body);
 	}
 
+	// Declared before '/:idChapter/read/', which would otherwise take "batch" as an id.
+	@Post('batch/read')
+	@Permissions(PermissionsEnum.READING_PROGRESS_MANAGE)
+	@Throttle({ medium: { limit: 20, ttl: 60000 } })
+	@AuthenticatedApi()
+	@ApiDocsMarkChaptersAsRead()
+	markChaptersAsRead(
+		@Body() chapterIds: string[],
+		@CurrentUser() user: CurrentUserDto,
+	) {
+		return this.chapterService.markChaptersAsRead(chapterIds, user.userId);
+	}
+
 	@Post('/:idChapter/read/')
 	@Permissions(PermissionsEnum.READING_PROGRESS_MANAGE)
 	@Throttle({ medium: { limit: 50, ttl: 60000 } })
@@ -94,18 +107,6 @@ export class ChapterController {
 		@CurrentUser() user: CurrentUserDto,
 	) {
 		return this.chapterService.markChapterAsUnread(idChapter, user.userId);
-	}
-
-	@Post('batch/read')
-	@Permissions(PermissionsEnum.READING_PROGRESS_MANAGE)
-	@Throttle({ medium: { limit: 20, ttl: 60000 } })
-	@AuthenticatedApi()
-	@ApiDocsMarkChaptersAsRead()
-	markChaptersAsRead(
-		@Body() chapterIds: string[],
-		@CurrentUser() user: CurrentUserDto,
-	) {
-		return this.chapterService.markChaptersAsRead(chapterIds, user.userId);
 	}
 
 	@Post('batch/unread')
