@@ -4,11 +4,15 @@ import { Module, forwardRef } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { UsersModule } from '@users/users.module';
 import { AuthModule } from 'src/auth/auth.module';
+import { I_CHAPTER_UPGRADE_REPOSITORY } from 'src/books/application/ports/chapter-upgrade-repository.interface';
 import { I_COVER_REPOSITORY } from 'src/books/application/ports/cover-repository.interface';
 import { I_PAGE_REPOSITORY } from 'src/books/application/ports/page-repository.interface';
+import { TypeOrmChapterUpgradeRepositoryAdapter } from 'src/books/infrastructure/database/adapters/typeorm-chapter-upgrade-repository.adapter';
 import { TypeOrmCoverRepositoryAdapter } from 'src/books/infrastructure/database/adapters/typeorm-cover-repository.adapter';
 import { TypeOrmPageRepositoryAdapter } from 'src/books/infrastructure/database/adapters/typeorm-page-repository.adapter';
 import { Book } from 'src/books/infrastructure/database/entities/book.entity';
+import { ChapterUpgradePage } from 'src/books/infrastructure/database/entities/chapter-upgrade-page.entity';
+import { ChapterUpgrade } from 'src/books/infrastructure/database/entities/chapter-upgrade.entity';
 import { Chapter } from 'src/books/infrastructure/database/entities/chapter.entity';
 import { Cover } from 'src/books/infrastructure/database/entities/cover.entity';
 import { Page } from 'src/books/infrastructure/database/entities/page.entity';
@@ -82,6 +86,10 @@ import { ImageReprocessingCron } from './infrastructure/framework/image-reproces
 			useClass: TypeOrmCoverRepositoryAdapter,
 		},
 		{
+			provide: I_CHAPTER_UPGRADE_REPOSITORY,
+			useClass: TypeOrmChapterUpgradeRepositoryAdapter,
+		},
+		{
 			provide: I_USER_IMAGE_REPOSITORY,
 			useClass: TypeOrmUserImageRepositoryAdapter,
 		},
@@ -120,7 +128,16 @@ import { ImageReprocessingCron } from './infrastructure/framework/image-reproces
 		forwardRef(() => AuthModule),
 		forwardRef(() => UsersModule),
 		RedisModule,
-		TypeOrmModule.forFeature([Page, Cover, Book, Chapter, User, UserImage]),
+		TypeOrmModule.forFeature([
+			Page,
+			Cover,
+			Book,
+			Chapter,
+			ChapterUpgrade,
+			ChapterUpgradePage,
+			User,
+			UserImage,
+		]),
 	],
 	exports: [FilesService, FileCleanupService],
 })

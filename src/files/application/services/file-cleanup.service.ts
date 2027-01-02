@@ -1,5 +1,6 @@
 import { AppConfigService } from '@/infrastructure/app-config/app-config.service';
 import { Book } from '@books/infrastructure/database/entities/book.entity';
+import { ChapterUpgradePage } from '@books/infrastructure/database/entities/chapter-upgrade-page.entity';
 import { Chapter } from '@books/infrastructure/database/entities/chapter.entity';
 import { Cover } from '@books/infrastructure/database/entities/cover.entity';
 import { Page } from '@books/infrastructure/database/entities/page.entity';
@@ -80,6 +81,8 @@ export class FileCleanupService {
 		private readonly bookRepository: Repository<Book>,
 		@InjectRepository(Chapter)
 		private readonly chapterRepository: Repository<Chapter>,
+		@InjectRepository(ChapterUpgradePage)
+		private readonly upgradePageRepository: Repository<ChapterUpgradePage>,
 		private readonly appConfigService: AppConfigService,
 		@Inject('STORAGE_PORT') private readonly storagePort: StoragePort,
 		@Inject(STORED_FILE_REFERENCES_PORT)
@@ -416,16 +419,24 @@ export class FileCleanupService {
 		return file && storedFileId(file);
 	}
 
-	/** The database deletes the pages of a chapter with it, in the trash or not. */
+	/**
+	 * The database deletes the pages of a chapter with it, in the trash or not, and
+	 * the other versions of the chapter.
+	 */
 	private async chapterPaths(chapters: Chapter[]): Promise<string[]> {
+		const chapterIds = chapters.map(({ id }) => id);
 		const pages = await this.pageRepository.find({
-			where: { chapter: { id: In(chapters.map(({ id }) => id)) } },
+			where: { chapter: { id: In(chapterIds) } },
 			withDeleted: true,
+		});
+		const versions = await this.upgradePageRepository.find({
+			where: { upgrade: { chapterId: In(chapterIds) } },
 		});
 		const documents = chapters.flatMap(
 			({ documentPath }) => documentPath ?? [],
 		);
-		return [...documents, ...pages.map(({ path }) => path)];
+		const images = new Set([...pages, ...versions].map(({ path }) => path));
+		return [...documents, ...images];
 	}
 
 	/** The database deletes the covers and the chapters of a book with it. */

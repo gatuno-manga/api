@@ -22,6 +22,7 @@ import {
 	ScrapedChapter,
 } from '@books/application/services/book-content-update.service';
 import { BookCreationService } from '@books/application/services/book-creation.service';
+import { ChapterUpgradeService } from '@books/application/services/chapter-upgrade.service';
 import { CoverSelectionService } from '@books/application/services/cover-selection.service';
 import {
 	ScanGroupService,
@@ -32,7 +33,10 @@ import { Book } from '@books/domain/entities/book';
 import { Cover } from '@books/domain/entities/cover';
 import { ContentFormat } from '@books/domain/enums/content-format.enum';
 import { ScrapingStatus } from '@books/domain/enums/scrapingStatus.enum';
-import { ChapterScrapingSharedService } from '@books/infrastructure/jobs/chapter-scraping.shared';
+import {
+	ChapterScrapingSharedService,
+	UPGRADE_JOB_PREFIX,
+} from '@books/infrastructure/jobs/chapter-scraping.shared';
 import { StorageBucket } from '@common/enum/storage-bucket.enum';
 import { MediaUrlService } from '@common/services/media-url.service';
 import { replaceHtmlUrls } from '@common/utils/html.utils';
@@ -153,6 +157,7 @@ export class BooksKafkaConsumer {
 		private readonly scanGroupService: ScanGroupService,
 		private readonly coverSelectionService: CoverSelectionService,
 		private readonly chapterScrapingShared: ChapterScrapingSharedService,
+		private readonly chapterUpgradeService: ChapterUpgradeService,
 		private readonly mediaUrlService: MediaUrlService,
 		private readonly redisService: RedisService,
 		@Inject(I_BOOK_REPOSITORY)
@@ -387,7 +392,18 @@ export class BooksKafkaConsumer {
 			if (!data) continue;
 
 			const chapterId = data.chapterId || data.chapter_id;
+			const jobId = data.jobId || data.job_id;
 			const pages = data.images || data.pages || data.results;
+
+			if (jobId?.startsWith(UPGRADE_JOB_PREFIX)) {
+				await this.handleUpgradeAnswer(jobId, (upgradeId) =>
+					this.chapterUpgradeService.receivePages(
+						upgradeId,
+						Array.isArray(pages) ? pages : [],
+					),
+				);
+				continue;
+			}
 
 			if (!chapterId) {
 				this.logger.error('Mensagem de scraping de capítulo sem ID!');
@@ -417,6 +433,7 @@ export class BooksKafkaConsumer {
 				await this.chapterScrapingShared.finalizeChapterScraping(
 					chapterId,
 					pages,
+					jobId,
 				);
 				this.logger.log(
 					`Sucesso ao finalizar scraping do capítulo ${chapterId}.`,
@@ -428,9 +445,26 @@ export class BooksKafkaConsumer {
 			} finally {
 				await this.chapterScrapingShared.releasePendingRequest(
 					chapterId,
-					data.jobId || data.job_id,
+					jobId,
 				);
 			}
+		}
+	}
+
+	/**
+	 * A resposta ao pedido de uma segunda versão nunca segue o caminho normal, que
+	 * trocaria as páginas do capítulo sem comparar.
+	 */
+	private async handleUpgradeAnswer(
+		jobId: string,
+		answer: (upgradeId: string) => Promise<void>,
+	): Promise<void> {
+		try {
+			await answer(jobId.slice(UPGRADE_JOB_PREFIX.length));
+		} catch (error) {
+			this.logger.error(
+				`Erro ao processar a resposta do pedido ${jobId}: ${error instanceof Error ? error.message : String(error)}`,
+			);
 		}
 	}
 
@@ -668,8 +702,15 @@ export class BooksKafkaConsumer {
 			const data = this.parseMessage<ChapterFailedPayload>(message);
 			if (!data) continue;
 
-			const { chapterId } = data;
+			const { chapterId, jobId } = data;
 			const reason = data.message || data.error;
+
+			if (jobId?.startsWith(UPGRADE_JOB_PREFIX)) {
+				await this.handleUpgradeAnswer(jobId, (upgradeId) =>
+					this.chapterUpgradeService.fail(upgradeId, reason),
+				);
+				continue;
+			}
 
 			if (!chapterId) {
 				this.logger.error(
@@ -691,7 +732,7 @@ export class BooksKafkaConsumer {
 			} finally {
 				await this.chapterScrapingShared.releasePendingRequest(
 					chapterId,
-					data.jobId,
+					jobId,
 				);
 			}
 		}

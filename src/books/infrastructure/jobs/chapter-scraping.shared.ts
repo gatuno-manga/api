@@ -1,3 +1,4 @@
+import { UpgradeImageUpdate } from '@books/application/ports/chapter-upgrade-repository.interface';
 import {
 	IPageRepository,
 	I_PAGE_REPOSITORY,
@@ -5,6 +6,8 @@ import {
 } from '@books/application/ports/page-repository.interface';
 import { ChapterSourceService } from '@books/application/services/chapter-source.service';
 import { BookEvents } from '@books/domain/constants/events.constant';
+import { Chapter as DomainChapter } from '@books/domain/entities/chapter';
+import { ChapterSource } from '@books/domain/entities/chapter-source';
 import { ScrapingStatus } from '@books/domain/enums/scrapingStatus.enum';
 import { Chapter } from '@books/infrastructure/database/entities/chapter.entity';
 import { StorageBucket } from '@common/enum/storage-bucket.enum';
@@ -23,13 +26,22 @@ import { Not, Repository } from 'typeorm';
  */
 const PENDING_REQUEST_TTL_SECONDS = 7 * 24 * 60 * 60;
 
+/** Marca, no `jobId`, o pedido de uma segunda versão de um capítulo pronto. */
+export const UPGRADE_JOB_PREFIX = 'upgrade-';
+
 /** O scraper apaga a mesma chave quando não consegue responder. */
 export const pendingChapterRequestKey = (chapterId: string): string =>
 	`lock:scraping:chapter:${chapterId}`;
 
-type ChapterPageInput =
+export type ChapterPageInput =
 	| string
 	| { originalUrl?: string; original_url?: string; path: string };
+
+interface ScrapedImagesDestination {
+	store(images: PageImage[]): Promise<void>;
+	/** Recebe os resultados que chegaram durante a gravação. */
+	update(updates: UpgradeImageUpdate[]): Promise<void>;
+}
 
 interface OptimizedPageData extends Partial<PageImage> {
 	originalPath: string;
@@ -176,6 +188,54 @@ export class ChapterScrapingSharedService implements OnModuleInit {
 		await this.chapterSourceService.useBestSource(chapter);
 	}
 
+	/** Asks for another version of a chapter, which keeps its pages meanwhile. */
+	async requestUpgradeViaGo(
+		upgradeId: string,
+		chapter: DomainChapter,
+		source: Pick<ChapterSource, 'url' | 'specificSelector'>,
+	): Promise<void> {
+		const website = await this.websiteService.getByUrl(
+			new URL(source.url).hostname,
+		);
+		await lastValueFrom(
+			this.scraperClient.emit('scraping.chapter.requested', {
+				jobId: `${UPGRADE_JOB_PREFIX}${upgradeId}`,
+				chapterId: chapter.id,
+				bookId: chapter.book?.id,
+				targetUrl: source.url,
+				websiteId: website?.id,
+				chapterSpecificSelector: source.specificSelector,
+				uploadTarget: {
+					bucket: StorageBucket.PROCESSING,
+				},
+			}),
+		);
+	}
+
+	async hasPendingRequest(chapterId: string): Promise<boolean> {
+		const request = await this.findPendingRequest(chapterId);
+		return request !== null;
+	}
+
+	private findPendingRequest(chapterId: string): Promise<string | null> {
+		return this.redisService
+			.getClient()
+			.get(pendingChapterRequestKey(chapterId));
+	}
+
+	/**
+	 * Uma conclusão reentregue desfaria em silêncio a troca das páginas por uma
+	 * versão melhor, ou por páginas enviadas à mão.
+	 */
+	private async isStaleCompletion(
+		chapter: Chapter,
+		jobId?: string,
+	): Promise<boolean> {
+		if (chapter.scrapingStatus !== ScrapingStatus.READY) return false;
+		const request = await this.findPendingRequest(chapter.id);
+		return !request || request !== jobId;
+	}
+
 	/**
 	 * Retira os capítulos cujo pedido o scraper ainda não respondeu, por estar na
 	 * fila ou em andamento: pedir de novo só gastaria uma tentativa.
@@ -290,10 +350,12 @@ export class ChapterScrapingSharedService implements OnModuleInit {
 	async finalizeChapterScraping(
 		chapterId: string,
 		pagesPaths: ChapterPageInput[],
+		jobId?: string,
 	): Promise<void> {
 		const chapter = await this.chapterRepository.findOne({
 			where: { id: chapterId },
 			relations: ['book'],
+			comment: 'force_master',
 		});
 
 		if (!chapter) {
@@ -303,32 +365,18 @@ export class ChapterScrapingSharedService implements OnModuleInit {
 			return;
 		}
 
-		const redis = this.redisService.getClient();
-		const originalPaths = pagesPaths.map((item) =>
-			this.toProcessingPath(typeof item === 'string' ? item : item.path),
-		);
+		if (await this.isStaleCompletion(chapter, jobId)) {
+			this.logger.warn(
+				`Conclusão antiga ignorada: capítulo ${chapterId} já concluído (Job: ${jobId ?? 'N/A'}).`,
+			);
+			return;
+		}
 
-		const optimizedData = await this.findOptimizedData(originalPaths);
-		const images = optimizedData.flatMap(
-			(data): PageImage[] =>
-				data.parts ?? [
-					{
-						path: data.path || data.originalPath,
-						metadata: data.metadata,
-					},
-				],
-		);
-
-		this.logger.debug(
-			`Finalizando capítulo ${chapter.id}: gravando ${images.length} páginas.`,
-		);
-		await this.pageRepository.replaceChapterPages(chapter.id, images);
-
-		await this.applyLateResults(
-			optimizedData
-				.filter((data) => !data.path)
-				.map((data) => data.originalPath),
-		);
+		const images = await this.storeScrapedImages(pagesPaths, {
+			store: (pages) =>
+				this.pageRepository.replaceChapterPages(chapter.id, pages),
+			update: (updates) => this.pageRepository.updateBatch(updates),
+		});
 
 		// Not the whole chapter: replacing the pages changed it since it was read.
 		await this.chapterRepository.save({
@@ -340,16 +388,51 @@ export class ChapterScrapingSharedService implements OnModuleInit {
 		});
 		await this.chapterSourceService.clearFailures(chapter.id);
 
-		const cleanPromises = originalPaths.map((path) =>
-			redis.del(`pending_optimization:${path}`),
-		);
-		await Promise.all(cleanPromises).catch(() => {});
-
 		this.eventEmitter.emit(BookEvents.SCRAPING_COMPLETED, {
 			chapterId: chapter.id,
 			bookId: chapter.book?.id,
 			pagesCount: images.length,
 		});
+	}
+
+	/**
+	 * Entrega as imagens raspadas ao destino, já com os resultados do processamento
+	 * que chegaram antes ou durante a gravação.
+	 */
+	async storeScrapedImages(
+		pagesPaths: ChapterPageInput[],
+		destination: ScrapedImagesDestination,
+	): Promise<PageImage[]> {
+		const originalPaths = pagesPaths.map((item) =>
+			this.toProcessingPath(typeof item === 'string' ? item : item.path),
+		);
+		const optimizedData = await this.findOptimizedData(originalPaths);
+		const images = optimizedData.flatMap(
+			(data): PageImage[] =>
+				data.parts ?? [
+					{
+						path: data.path || data.originalPath,
+						metadata: data.metadata,
+					},
+				],
+		);
+
+		this.logger.debug(`Gravando ${images.length} páginas raspadas.`);
+		await destination.store(images);
+		await this.applyLateResults(
+			optimizedData
+				.filter((data) => !data.path)
+				.map((data) => data.originalPath),
+			destination,
+		);
+
+		const redis = this.redisService.getClient();
+		await Promise.all(
+			originalPaths.map((path) =>
+				redis.del(`pending_optimization:${path}`),
+			),
+		).catch(() => {});
+		return images;
 	}
 
 	/**
@@ -390,12 +473,15 @@ export class ChapterScrapingSharedService implements OnModuleInit {
 	 * Um resultado que chegou entre a leitura do Redis e a gravação das páginas
 	 * não encontrou página para atualizar, e o file-processor não o reenvia.
 	 */
-	private async applyLateResults(originalPaths: string[]): Promise<void> {
+	private async applyLateResults(
+		originalPaths: string[],
+		destination: ScrapedImagesDestination,
+	): Promise<void> {
 		const results = await this.findOptimizedData(originalPaths);
 		const updates = results.flatMap(({ originalPath, path, ...result }) =>
 			path ? [{ oldPath: originalPath, newPath: path, ...result }] : [],
 		);
 		if (updates.length === 0) return;
-		await this.pageRepository.updateBatch(updates);
+		await destination.update(updates);
 	}
 }

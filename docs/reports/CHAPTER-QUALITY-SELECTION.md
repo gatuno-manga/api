@@ -2,8 +2,8 @@
 
 | Campo | Valor |
 |-------|-------|
-| **Status** | 🟡 Em andamento — F1 implementada, com as diferenças da seção 2.6; F2 a F5 não iniciadas |
-| **Cobertura** | ~17 % (1 de 6 tarefas) |
+| **Status** | 🟡 Em andamento — F1 a F4 implementadas, com as diferenças da seção 2.6; F5 não iniciada; falta conferir comparações reais (seção 5) |
+| **Cobertura** | ~67 % (4 de 6 tarefas) |
 | **Esforço** | 10,5–14,5 dias-dev para o escopo completo; 2–2,5 d para o mínimo viável |
 | **Depende de** | Nada para F1 e F2; F3 depende de F1, de F2 e da issue #114 |
 
@@ -161,7 +161,7 @@ fonte quase não aparece. Nos arquivos de entrada a diferença é de 2,3 vezes (
 |---|---|---|
 | `websites` | `chapterPriority int not null default 0` | Sim |
 | `chapter_sources` | **novo**: `id`, `chapterId`, `url`, `listedIndex`, `specificSelector`, `scanGroups` (JSON, como veio da raspagem), `failedAt`; único em `chapterId` + `url`. `triedAt` entra com F3 | Sim |
-| `chapter_upgrades` | **novo**: `id`, `chapterId`, `sourceId`, `status`, `decision`, `failureReason`, `previousUrl`, `previousSelector`, `previousScanGroupIds`, `expiresAt` | Sim |
+| `chapter_upgrades` | **novo**: `id`, `chapterId`, `sourceId` (nulo se a fonte deixar de ser do capítulo), `status`, `decision`, `failureReason`, `previousUrl`, `previousSelector`, `previousScanGroupIds`, `expiresAt` | Sim |
 | `chapter_upgrade_pages` | **novo**: `upgradeId`, `role` (`candidate` ou `previous`), `index`, `path`, `metadata`; índice em `path` | Sim |
 | `chapters` | `manualPages boolean not null default false`, verdadeiro nos envios (`book-upload.service.ts`) e falso quando `replaceChapterPages` troca todas as páginas; o índice único de `chapter.entity.ts:28` permanece | Sim |
 | Kafka, API ↔ *scraper* | Nenhum campo novo | Não |
@@ -237,7 +237,7 @@ O contrato com o *scraper* não muda. A lista de capítulos do livro já traz `u
 - **Não aprender a prioridade automaticamente agora.** Sem os dados de `chapter_upgrades`, seria
   um palpite.
 
-### 2.6 O que F1 mudou em relação à proposta
+### 2.6 O que a implementação mudou em relação à proposta
 
 - **A prioridade também vale no primeiro *download*.** O campo se chama `chapterPriority`, porque a capa
   ganhou a sua, `coverPriority`. Um capítulo sem páginas é baixado do site com o maior valor.
@@ -252,7 +252,13 @@ O contrato com o *scraper* não muda. A lista de capítulos do livro já traz `u
   numeração: a página deixa de ser fonte do capítulo antigo e vai para o certo, que é criado se faltar.
   Enquanto um capítulo usa a página, nada muda; a correção vale quando ele passar para outra. A página
   que criou um capítulo antes desta mudança não tem o índice guardado, então a correção dela não é vista.
-- **Com `specificSelector`.** Sem ele, voltar a uma fonte perderia o seletor do capítulo.
+  Um *upgrade* aberto feito de uma página corrigida continua existindo, mas não pode mais ser aplicado.
+- **Com `specificSelector`.** Sem ele, voltar a uma fonte perderia o seletor do capítulo. O pedido de
+  *upgrade* usa o seletor da fonte candidata.
+- **Prazos em um *job* próprio.** `ChapterUpgradeCron` roda de hora em hora. Ele encerra um vencido só na
+  execução seguinte, para uma imagem atrasada ainda achar a sua página.
+- **Decisão desatualizada.** Se a comparação mudou, a troca é recusada, e a decisão nova fica gravada para
+  o administrador ver.
 
 ---
 
@@ -317,7 +323,7 @@ gh issue create --title "books: score chapters by the size of the received files
 
 ## 5. Verificação
 
-**Automatizável (`npx jest src/books src/files src/users`):**
+**Automatizável (`npx jest src/books src/files src/users` e, com um MySQL, `npm run test:e2e -- test/chapter-upgrade`):**
 - [ ] Os dez pares da seção 2.3 produzem a decisão da tabela, inclusive o falso negativo.
 - [ ] Uma página a menos em 40 é incomparável, mesmo com nota maior.
 - [ ] Uma candidata que falha, vence o prazo ou perde na nota deixa `pages` idêntico ao anterior.

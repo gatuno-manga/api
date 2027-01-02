@@ -1,4 +1,5 @@
 import { RedisService } from '@/infrastructure/redis/redis.service';
+import { I_CHAPTER_UPGRADE_REPOSITORY } from '@books/application/ports/chapter-upgrade-repository.interface';
 import { I_COVER_REPOSITORY } from '@books/application/ports/cover-repository.interface';
 import { I_PAGE_REPOSITORY } from '@books/application/ports/page-repository.interface';
 import { ImageMetadata } from '@common/domain/value-objects/image-metadata.vo';
@@ -11,6 +12,7 @@ describe('BooksImageUpdateStrategy', () => {
 	let strategy: BooksImageUpdateStrategy;
 	let pageRepositoryMock: any;
 	let coverRepositoryMock: any;
+	let upgradeRepositoryMock: { updatePages: jest.Mock };
 	let redisServiceMock: any;
 	let redisClientMock: any;
 
@@ -22,6 +24,8 @@ describe('BooksImageUpdateStrategy', () => {
 		coverRepositoryMock = {
 			updateBatch: jest.fn().mockResolvedValue(undefined),
 		};
+
+		upgradeRepositoryMock = { updatePages: jest.fn() };
 
 		redisClientMock = {
 			set: jest.fn().mockResolvedValue(undefined),
@@ -41,6 +45,10 @@ describe('BooksImageUpdateStrategy', () => {
 				{
 					provide: I_COVER_REPOSITORY,
 					useValue: coverRepositoryMock,
+				},
+				{
+					provide: I_CHAPTER_UPGRADE_REPOSITORY,
+					useValue: upgradeRepositoryMock,
 				},
 				{
 					provide: RedisService,
@@ -90,6 +98,9 @@ describe('BooksImageUpdateStrategy', () => {
 			expectedUpdates,
 		);
 		expect(coverRepositoryMock.updateBatch).toHaveBeenCalledWith(
+			expectedUpdates,
+		);
+		expect(upgradeRepositoryMock.updatePages).toHaveBeenCalledWith(
 			expectedUpdates,
 		);
 

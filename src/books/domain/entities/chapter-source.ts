@@ -10,4 +10,6 @@ export class ChapterSource {
 	scanGroups: unknown;
 	/** Last failure since the chapter was last stored. */
 	failedAt: Date | null;
+	/** Last time its version was compared with the current one. */
+	triedAt: Date | null;
 }
