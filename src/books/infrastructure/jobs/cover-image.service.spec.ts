@@ -16,6 +16,7 @@ describe('CoverImageService', () => {
 	const mockCoverRepository = {
 		find: jest.fn(),
 		save: jest.fn(),
+		findOne: jest.fn(),
 	};
 
 	const mockFilesService = {
@@ -63,7 +64,9 @@ describe('CoverImageService', () => {
 				],
 			},
 			expect.objectContaining({
-				jobId: expect.stringMatching(/^cover-image-book-1-\d+$/),
+				jobId: expect.stringMatching(
+					/^cover-image-book-1-[0-9a-f-]{36}$/,
+				),
 			}),
 		);
 	});
@@ -77,6 +80,34 @@ describe('CoverImageService', () => {
 			service.addCoverToQueue('book-1', 'https://origin.test', []),
 		).resolves.toBeUndefined();
 	});
+
+	it.each([
+		['https://b.test/manga', 'https://b.test/manga'],
+		[null, 'https://a.test/manga'],
+	])(
+		'downloads again a cover listed by %s with the website of that page',
+		async (sourceUrl, urlOrigin) => {
+			mockCoverImageQueue.add.mockResolvedValue(undefined);
+			mockCoverRepository.findOne.mockResolvedValue({
+				id: 'cover-1',
+				originalUrl: 'https://cdn.test/cover.jpg',
+				sourceUrl,
+				book: {
+					id: 'book-1',
+					originalUrl: [
+						'https://a.test/manga',
+						'https://b.test/manga',
+					],
+				},
+			});
+
+			await service.addCoverToQueueById('cover-1');
+
+			expect(mockCoverImageQueue.add.mock.calls[0][1]).toMatchObject({
+				urlOrigin,
+			});
+		},
+	);
 
 	it('should calculate hash from local /data path', async () => {
 		const buffer = Buffer.from('local-image-bytes');

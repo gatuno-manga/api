@@ -10,6 +10,7 @@ import {
 	IsOptional,
 	IsString,
 	IsUrl,
+	Min,
 	ValidateNested,
 } from 'class-validator';
 
@@ -213,6 +214,18 @@ Example output:
 	@IsOptional()
 	@IsInt()
 	concurrencyLimit?: number;
+
+	@ApiPropertyOptional({
+		description:
+			'The cover of the website with the highest value is shown when a book has several sources. It takes effect at the next update of the book. A cover chosen by hand is kept, and so is one that was already shown before this field existed',
+		example: 10,
+		default: 0,
+		minimum: 0,
+	})
+	@IsOptional()
+	@IsInt()
+	@Min(0)
+	coverPriority?: number;
 
 	@ApiPropertyOptional({
 		description:

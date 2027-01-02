@@ -22,6 +22,19 @@ export interface ICoverRepository {
 			variants?: ImageVariant[];
 		}[],
 	): Promise<void>;
+	/**
+	 * Shows only the cover that `choose` picks from the current ones, unless it
+	 * answers `null`. Serialized per book. Answers the id of the new cover.
+	 */
+	reselect(
+		bookId: string,
+		choose: (covers: Cover[]) => Cover | null,
+	): Promise<string | null>;
+	/**
+	 * Shows only this cover, as the choice of a person. Answers whether the book
+	 * has it.
+	 */
+	select(bookId: string, coverId: string): Promise<boolean>;
 	findStuckCovers(hours: number): Promise<Cover[]>;
 }
 

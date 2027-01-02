@@ -6,6 +6,7 @@ import { CoverImageService } from '@books/infrastructure/jobs/cover-image.servic
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { Test, TestingModule } from '@nestjs/testing';
 import { WebsiteService } from '@websites/application/services/website.service';
+import { plainToInstance } from 'class-transformer';
 import { I_UNIT_OF_WORK } from 'src/common/application/ports/unit-of-work.interface';
 import { BookCreationService } from './book-creation.service';
 import { BookRelationshipService } from './book-relationship.service';
@@ -15,6 +16,7 @@ describe('BookCreationService - Alternative Titles', () => {
 	let service: BookCreationService;
 	let bookRepository: any;
 	let saveChapters: jest.Mock;
+	let saveCovers: jest.Mock;
 
 	beforeEach(async () => {
 		bookRepository = {
@@ -25,6 +27,7 @@ describe('BookCreationService - Alternative Titles', () => {
 		};
 
 		saveChapters = jest.fn().mockResolvedValue([]);
+		saveCovers = jest.fn().mockResolvedValue([]);
 
 		const unitOfWork = {
 			runInTransaction: jest.fn().mockImplementation((cb) =>
@@ -45,7 +48,7 @@ describe('BookCreationService - Alternative Titles', () => {
 						saveAll: saveChapters,
 					}),
 					getCoverRepository: () => ({
-						saveAll: jest.fn().mockResolvedValue([]),
+						saveAll: saveCovers,
 					}),
 				}),
 			),
@@ -118,6 +121,43 @@ describe('BookCreationService - Alternative Titles', () => {
 		expect(result.alternativeTitles[0].title).toBe('String Alt');
 		expect(result.alternativeTitles[1].title).toBe('Object Alt');
 		expect(result.alternativeTitles[1].languageCode).toBe('ja-JP');
+	});
+
+	// Another website with a higher priority can still replace the first cover.
+	it('shows the first cover without making it the choice of a person', async () => {
+		const dto = new CreateBookDto();
+		dto.title = 'Main Title';
+		dto.cover = {
+			urlOrigin: 'https://a.test/manga',
+			urlImgs: [{ url: 'https://a.test/1.jpg' }],
+		} as CreateBookDto['cover'];
+
+		await service.createBook(dto);
+
+		expect(saveCovers).toHaveBeenCalledWith([
+			expect.objectContaining({
+				sourceUrl: 'https://a.test/manga',
+				selected: true,
+				autoSelected: true,
+			}),
+		]);
+	});
+
+	// The host of the image would decide the priority and the settings.
+	it('does not take the image of a cover in the older form for its page', async () => {
+		const dto = plainToInstance(CreateBookDto, {
+			title: 'Main Title',
+			cover: { urlImg: 'https://cdn.test/1.jpg' },
+		});
+
+		await service.createBook(dto);
+
+		expect(saveCovers).toHaveBeenCalledWith([
+			expect.objectContaining({
+				originalUrl: 'https://cdn.test/1.jpg',
+				sourceUrl: null,
+			}),
+		]);
 	});
 
 	// index + language is unique within a book: without the language, the same

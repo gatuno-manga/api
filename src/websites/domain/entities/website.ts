@@ -10,6 +10,7 @@ export class Website {
 	newBookExtractScript: string | null;
 	chapterExtractScript: string | null;
 	concurrencyLimit: number | null;
+	coverPriority: number;
 	blacklistTerms: string[] | null;
 	whitelistTerms: string[] | null;
 	useNetworkInterception: boolean;

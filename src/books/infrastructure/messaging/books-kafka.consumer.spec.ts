@@ -7,6 +7,7 @@ import { I_COVER_REPOSITORY } from '@books/application/ports/cover-repository.in
 import { I_PAGE_REPOSITORY } from '@books/application/ports/page-repository.interface';
 import { BookContentUpdateService } from '@books/application/services/book-content-update.service';
 import { BookCreationService } from '@books/application/services/book-creation.service';
+import { CoverSelectionService } from '@books/application/services/cover-selection.service';
 import { ScanGroupService } from '@books/application/services/scan-group.service';
 import { BookEvents } from '@books/domain/constants/events.constant';
 import { ContentFormat } from '@books/domain/enums/content-format.enum';
@@ -43,6 +44,8 @@ describe('BooksKafkaConsumer', () => {
 	let eventEmitterMock: { emit: jest.Mock };
 	let bookCreationServiceMock: { createBook: jest.Mock };
 	let scanGroupServiceMock: { creditChapters: jest.Mock };
+	let coverSelectionServiceMock: { selectPreferred: jest.Mock };
+	let bookContentUpdateServiceMock: { addScrapedChapters: jest.Mock };
 	let chapterRepositoryMock: Record<'updateLocked', jest.Mock>;
 	let commentRepositoryMock: Record<'findById' | 'update', jest.Mock>;
 
@@ -83,6 +86,8 @@ describe('BooksKafkaConsumer', () => {
 				.mockResolvedValue({ id: 'book-1', title: 'One Piece' }),
 		};
 		scanGroupServiceMock = { creditChapters: jest.fn() };
+		coverSelectionServiceMock = { selectPreferred: jest.fn() };
+		bookContentUpdateServiceMock = { addScrapedChapters: jest.fn() };
 		chapterRepositoryMock = { updateLocked: jest.fn() };
 		commentRepositoryMock = { findById: jest.fn(), update: jest.fn() };
 
@@ -91,7 +96,7 @@ describe('BooksKafkaConsumer', () => {
 				BooksKafkaConsumer,
 				{
 					provide: BookContentUpdateService,
-					useValue: {},
+					useValue: bookContentUpdateServiceMock,
 				},
 				{
 					provide: BookCreationService,
@@ -100,6 +105,10 @@ describe('BooksKafkaConsumer', () => {
 				{
 					provide: ScanGroupService,
 					useValue: scanGroupServiceMock,
+				},
+				{
+					provide: CoverSelectionService,
+					useValue: coverSelectionServiceMock,
 				},
 				// The real service: the chapter rules live in it.
 				ChapterScrapingSharedService,
@@ -169,6 +178,58 @@ describe('BooksKafkaConsumer', () => {
 		jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => {});
 	});
 
+	it('tells which page an update came from, so that its covers use that website', async () => {
+		await consumer.handleUpdateBookScrapingCompleted([
+			kafkaMessage({
+				bookId: 'book-1',
+				targetUrl: 'https://b.test/manga',
+				chapters: [],
+				covers: [{ url: 'https://cdn.test/1.jpg' }],
+			}),
+		]);
+
+		expect(
+			bookContentUpdateServiceMock.addScrapedChapters,
+		).toHaveBeenCalledWith(
+			'book-1',
+			[],
+			[{ url: 'https://cdn.test/1.jpg', title: undefined }],
+			'https://b.test/manga',
+		);
+	});
+
+	it('chooses the preferred cover only after the new ones are stored', async () => {
+		coverRepositoryMock.findByBookId.mockResolvedValue([
+			{
+				id: 'cover-1',
+				originalUrl: 'https://cdn.test/1.jpg',
+				scrapingStatus: ScrapingStatus.PROCESS,
+			},
+		]);
+
+		await consumer.handleCoversScrapingCompleted([
+			kafkaMessage({
+				bookId: 'book-1',
+				results: [
+					{
+						originalUrl: 'https://cdn.test/1.jpg',
+						path: 'processing/ab/1.jpg',
+					},
+				],
+			}),
+		]);
+
+		expect(coverSelectionServiceMock.selectPreferred).toHaveBeenCalledWith(
+			'book-1',
+		);
+		expect(
+			coverRepositoryMock.update.mock.invocationCallOrder[0],
+		).toBeLessThan(
+			coverSelectionServiceMock.selectPreferred.mock
+				.invocationCallOrder[0],
+		);
+	});
+
 	describe('handleCoversScrapingCompleted', () => {
 		it('should correctly map metadata preventing nesting and correctly match by originalUrl', async () => {
 			const bookId = 'book-123';
@@ -227,7 +288,14 @@ describe('BooksKafkaConsumer', () => {
 
 			await consumer.handleCoversScrapingCompleted([message as any]);
 
-			expect(coverRepositoryMock.save).toHaveBeenCalledTimes(2);
+			expect(coverRepositoryMock.update).toHaveBeenCalledTimes(2);
+			expect(coverRepositoryMock.update).toHaveBeenCalledWith(
+				{ id: 'cover-2' },
+				expect.objectContaining({
+					metadata: { width: 300, height: 400 },
+					failureReportedAt: null,
+				}),
+			);
 
 			// Check cover 2 which was received FIRST in results
 			expect(cover2.url).toBe('books/uuid-2.webp');
@@ -239,6 +307,64 @@ describe('BooksKafkaConsumer', () => {
 			expect(cover1.url).toBe('books/uuid-1.webp');
 			expect(cover1.metadata).toEqual({ width: 100, height: 200 });
 			expect(cover1.scrapingStatus).toBe(ScrapingStatus.READY);
+		});
+
+		it('never writes back the selection, which a person may have changed meanwhile', async () => {
+			coverRepositoryMock.findByBookId.mockResolvedValue([
+				Object.assign(new Cover(), {
+					id: 'cover-1',
+					originalUrl: 'https://a.test/1.jpg',
+					selected: true,
+					autoSelected: true,
+					scrapingStatus: ScrapingStatus.PROCESS,
+				}),
+			]);
+
+			await consumer.handleCoversScrapingCompleted([
+				kafkaMessage({
+					bookId: 'book-1',
+					results: [
+						{
+							originalUrl: 'https://a.test/1.jpg',
+							path: 'processing/ab/1.jpg',
+						},
+					],
+				}),
+			]);
+
+			expect(coverRepositoryMock.save).not.toHaveBeenCalled();
+			const [criteria, data] = coverRepositoryMock.update.mock.calls[0];
+			expect(criteria).toEqual({ id: 'cover-1' });
+			expect(data).toMatchObject({
+				url: 'processing/ab/1.jpg',
+				scrapingStatus: ScrapingStatus.READY,
+			});
+			expect(data).not.toHaveProperty('selected');
+			expect(data).not.toHaveProperty('autoSelected');
+		});
+
+		it('never stores an image on the cover of another URL', async () => {
+			coverRepositoryMock.findByBookId.mockResolvedValue([
+				Object.assign(new Cover(), {
+					id: 'cover-1',
+					originalUrl: 'https://a.test/1.jpg',
+					scrapingStatus: ScrapingStatus.PROCESS,
+				}),
+			]);
+
+			await consumer.handleCoversScrapingCompleted([
+				kafkaMessage({
+					bookId: 'book-1',
+					results: [
+						{
+							originalUrl: 'https://b.test/2.jpg',
+							path: 'processing/ab/2.jpg',
+						},
+					],
+				}),
+			]);
+
+			expect(coverRepositoryMock.update).not.toHaveBeenCalled();
 		});
 
 		it('should apply variants from the pending_optimization Redis bridge', async () => {
@@ -284,6 +410,10 @@ describe('BooksKafkaConsumer', () => {
 			await consumer.handleCoversScrapingCompleted([message as any]);
 
 			expect(cover1.variants).toEqual(expectedVariants);
+			expect(coverRepositoryMock.update).toHaveBeenCalledWith(
+				{ id: 'cover-1' },
+				expect.objectContaining({ variants: expectedVariants }),
+			);
 		});
 	});
 
@@ -550,6 +680,25 @@ describe('BooksKafkaConsumer', () => {
 			expect(redisClientMock.del).toHaveBeenCalledWith(
 				'lock:scraping:book:book-1',
 			);
+		});
+
+		it('leaves alone the covers that the job of another website downloads', async () => {
+			redisClientMock.get.mockImplementation(async (key: string) =>
+				key === 'job_covers:job-1' ? '["https://a.test/1.jpg"]' : null,
+			);
+
+			await consumer.handleCoversScrapingFailed([kafkaMessage(failure)]);
+
+			expect(coverRepositoryMock.update.mock.calls).toEqual([
+				[
+					{
+						book: { id: 'book-1' },
+						scrapingStatus: ScrapingStatus.PROCESS,
+						originalUrl: 'https://a.test/1.jpg',
+					},
+					{ scrapingStatus: ScrapingStatus.ERROR },
+				],
+			]);
 		});
 
 		it('leaves the covers of every other book alone when bookId is missing', async () => {

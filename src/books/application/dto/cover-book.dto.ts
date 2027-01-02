@@ -29,3 +29,11 @@ export class CoverBookDto {
 		return cover;
 	}
 }
+
+/** The older form of a cover has no page, and repeats the image in its place. */
+export function findCoverPage(
+	cover: Pick<CoverBookDto, 'urlOrigin'>,
+	image: Pick<UrlImageDto, 'url'>,
+): string | null {
+	return cover.urlOrigin === image.url ? null : cover.urlOrigin;
+}

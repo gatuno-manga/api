@@ -9,6 +9,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Queue } from 'bullmq';
 import { IsNull, Repository } from 'typeorm';
+import { v7 as uuidv7 } from 'uuid';
 
 const QUEUE_NAME = 'cover-image-queue';
 const JOB_NAME = 'process-cover';
@@ -27,14 +28,14 @@ export class CoverImageService {
 
 	/**
 	 * Adiciona um job de capa à fila.
-	 * Usa jobId único com timestamp para permitir reprocessamento.
+	 * Usa jobId único para permitir reprocessamento e um job por site de origem.
 	 */
 	public async addCoverToQueue(
 		bookId: string,
 		urlOrigin: string,
 		covers: UrlImageDto[],
 	): Promise<void> {
-		const jobId = `cover-image-${bookId}-${Date.now()}`;
+		const jobId = `cover-image-${bookId}-${uuidv7()}`;
 
 		try {
 			await this.coverImageQueue.add(
@@ -78,7 +79,7 @@ export class CoverImageService {
 		}
 
 		const bookId = cover.book.id;
-		const urlOrigin = cover.book.originalUrl?.[0] || '';
+		const urlOrigin = cover.sourceUrl || cover.book.originalUrl?.[0] || '';
 		const jobId = `cover-image-single-${coverId}-${Date.now()}`;
 
 		try {

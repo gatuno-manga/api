@@ -281,6 +281,8 @@ export class BookUploadService {
 						mimeType: file.mimetype,
 					}
 				: null;
+			// Whoever uploads an image over the shown cover chose what to show.
+			cover.autoSelected = false;
 			if (title !== undefined) {
 				cover.title = title;
 			}

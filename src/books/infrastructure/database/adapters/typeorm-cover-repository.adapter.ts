@@ -13,6 +13,7 @@ import {
 	FindOptionsOrder,
 	FindOptionsWhere,
 	In,
+	Not,
 	Repository,
 } from 'typeorm';
 
@@ -55,7 +56,9 @@ export class TypeOrmCoverRepositoryAdapter implements ICoverRepository {
 				variants: cover.variants,
 				imageHash: cover.imageHash,
 				originalUrl: cover.originalUrl,
+				sourceUrl: cover.sourceUrl,
 				selected: cover.selected,
+				autoSelected: cover.autoSelected,
 				scrapingStatus: cover.scrapingStatus,
 				retries: cover.retries,
 				failureReportedAt: cover.failureReportedAt,
@@ -224,6 +227,54 @@ export class TypeOrmCoverRepositoryAdapter implements ICoverRepository {
 				} as Parameters<Repository<InfrastructureCover>['update']>[1]);
 			}
 		}
+	}
+
+	async reselect(
+		bookId: string,
+		choose: (covers: DomainCover[]) => DomainCover | null,
+	): Promise<string | null> {
+		return this.showChosen(bookId, choose, (chosen) => ({
+			autoSelected: !chosen.selected || chosen.autoSelected,
+		}));
+	}
+
+	async select(bookId: string, coverId: string): Promise<boolean> {
+		const selectedId = await this.showChosen(
+			bookId,
+			(covers) => covers.find(({ id }) => id === coverId) ?? null,
+			() => ({ autoSelected: false }),
+		);
+		return selectedId !== null;
+	}
+
+	/** Locks the covers, so that two choices of the same book never mix. */
+	private async showChosen(
+		bookId: string,
+		choose: (covers: DomainCover[]) => DomainCover | null,
+		origin: (chosen: DomainCover) => Pick<DomainCover, 'autoSelected'>,
+	): Promise<string | null> {
+		return this.repository.manager.transaction(async (manager) => {
+			const repository = manager.getRepository(InfrastructureCover);
+			const covers = await repository.find({
+				where: { book: { id: bookId } },
+				order: { index: 'ASC' },
+				lock: { mode: 'pessimistic_write' },
+			});
+			const chosen = choose(
+				covers.map((cover) => Object.assign(new DomainCover(), cover)),
+			);
+			if (!chosen) return null;
+
+			await repository.update(
+				{ book: { id: bookId }, id: Not(chosen.id) },
+				{ selected: false, autoSelected: false },
+			);
+			await repository.update(chosen.id, {
+				selected: true,
+				...origin(chosen),
+			});
+			return chosen.id;
+		});
 	}
 
 	async findStuckCovers(hours: number): Promise<DomainCover[]> {
