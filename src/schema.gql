@@ -167,6 +167,9 @@ input ChapterFilterInput {
 type ChapterReadResult {
 	chapterId: ID!
 	error: String
+
+	"""chapter_not_found, chapter_forbidden, invalid or temporary_failure"""
+	reason: String
 	success: Boolean!
 }
 

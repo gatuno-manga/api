@@ -72,6 +72,23 @@ export class ChapterController {
 		return this.chapterService.resetAllChapters(body);
 	}
 
+	// Declared before '/:idChapter/read/', which would otherwise take "batch" as an id.
+	@Post('batch/read')
+	@Permissions(PermissionsEnum.READING_PROGRESS_MANAGE)
+	@Throttle({ medium: { limit: 20, ttl: 60000 } })
+	@AuthenticatedApi()
+	@ApiDocsMarkChaptersAsRead()
+	markChaptersAsRead(
+		@Body() chapterIds: string[],
+		@CurrentUser() user: CurrentUserDto,
+	) {
+		return this.chapterService.markChaptersAsRead(
+			chapterIds,
+			user.userId,
+			user.maxWeightSensitiveContent,
+		);
+	}
+
 	@Post('/:idChapter/read/')
 	@Permissions(PermissionsEnum.READING_PROGRESS_MANAGE)
 	@Throttle({ medium: { limit: 50, ttl: 60000 } })
@@ -81,7 +98,11 @@ export class ChapterController {
 		@Param('idChapter') idChapter: string,
 		@CurrentUser() user: CurrentUserDto,
 	) {
-		return this.chapterService.markChapterAsRead(idChapter, user.userId);
+		return this.chapterService.markChapterAsRead(
+			idChapter,
+			user.userId,
+			user.maxWeightSensitiveContent,
+		);
 	}
 
 	@Delete('/:idChapter/read/')
@@ -93,19 +114,11 @@ export class ChapterController {
 		@Param('idChapter') idChapter: string,
 		@CurrentUser() user: CurrentUserDto,
 	) {
-		return this.chapterService.markChapterAsUnread(idChapter, user.userId);
-	}
-
-	@Post('batch/read')
-	@Permissions(PermissionsEnum.READING_PROGRESS_MANAGE)
-	@Throttle({ medium: { limit: 20, ttl: 60000 } })
-	@AuthenticatedApi()
-	@ApiDocsMarkChaptersAsRead()
-	markChaptersAsRead(
-		@Body() chapterIds: string[],
-		@CurrentUser() user: CurrentUserDto,
-	) {
-		return this.chapterService.markChaptersAsRead(chapterIds, user.userId);
+		return this.chapterService.markChapterAsUnread(
+			idChapter,
+			user.userId,
+			user.maxWeightSensitiveContent,
+		);
 	}
 
 	@Post('batch/unread')
@@ -120,6 +133,7 @@ export class ChapterController {
 		return this.chapterService.markChaptersAsUnread(
 			chapterIds,
 			user.userId,
+			user.maxWeightSensitiveContent,
 		);
 	}
 
