@@ -39,9 +39,6 @@ jobs:
 
   version:
     needs: [pre_job, ci]
-    permissions:
-      contents: read
-      packages: write
     if: |
       always() &&
       !cancelled() &&
@@ -81,6 +78,9 @@ jobs:
 
   build-and-publish:
     needs: [pre_job, ci, version]
+    permissions:
+      contents: read
+      packages: write
     if: |
       always() &&
       !cancelled() &&
