@@ -8,7 +8,10 @@ import { Chapter as InfrastructureChapter } from '@books/infrastructure/database
 import { Page as InfrastructurePage } from '@books/infrastructure/database/entities/page.entity';
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { ImageMetadata } from '@src/common/domain/value-objects/image-metadata.vo';
+import {
+	ImageMetadata,
+	keepSource,
+} from '@src/common/domain/value-objects/image-metadata.vo';
 import {
 	DeepPartial,
 	EntityManager,
@@ -133,7 +136,12 @@ export class TypeOrmPageRepositoryAdapter implements IPageRepository {
 				await this.repository.update(page.id, {
 					path: update.newPath,
 					...(update.metadata
-						? { metadata: update.metadata as ImageMetadata }
+						? {
+								metadata: keepSource(
+									update.metadata as ImageMetadata,
+									page.metadata,
+								),
+							}
 						: {}),
 				} as Parameters<Repository<InfrastructurePage>['update']>[1]);
 			}

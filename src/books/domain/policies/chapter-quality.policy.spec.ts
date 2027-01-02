@@ -78,6 +78,113 @@ describe('chapter quality', () => {
 		expect(compareVersions(current, candidate)).toBe(decision);
 	});
 
+	// Measured with six pages, in bytes per pixel: section 2.7 of the report. Only
+	// the PNG pair and the wider one are invented.
+	describe('with the size of the files of the website', () => {
+		const measured = (
+			width: number,
+			bytesPerPixel: number,
+			sourceBytesPerPixel: number,
+			format = 'jpeg',
+		) => {
+			const image = page(
+				width,
+				Math.round(width * 1.42),
+				bytesPerPixel,
+				format,
+			);
+			const { metadata } = page(
+				width,
+				Math.round(width * 1.42),
+				sourceBytesPerPixel,
+			);
+			Object.assign(image.metadata as ImageMetadata, {
+				sourceSizeBytes: metadata?.sizeBytes,
+			});
+			return repeat(6, image);
+		};
+		const source = measured(1832, 0.275, 0.295);
+		const quality25 = measured(1832, 0.252, 0.13);
+		const half = measured(916, 0.273, 0.4);
+
+		it.each([
+			[
+				'a strongly compressed JPEG to its original',
+				quality25,
+				source,
+				BETTER,
+			],
+			[
+				'a JPEG to one that is a little less compressed',
+				measured(1832, 0.23, 0.091),
+				quality25,
+				WORSE,
+			],
+			[
+				'a JPEG of medium quality to its original',
+				measured(1832, 0.261, 0.189),
+				source,
+				WORSE,
+			],
+			[
+				'a compressed JPEG to the same one saved again with a high quality',
+				quality25,
+				measured(1832, 0.252, 0.373),
+				WORSE,
+			],
+			[
+				'an original to itself saved again with a high quality',
+				source,
+				measured(1832, 0.275, 0.46),
+				WORSE,
+			],
+			[
+				'a reduced image to the same one enlarged',
+				half,
+				measured(1832, 0.143, 0.4),
+				WORSE,
+			],
+			[
+				'an image to a wider one, which is a little better in each pixel',
+				measured(1300, 0.275, 0.13),
+				measured(1832, 0.213, 0.16),
+				BETTER,
+			],
+			[
+				'a JPEG to a larger file in another format',
+				quality25,
+				measured(1832, 0.275, 0.6, 'png'),
+				WORSE,
+			],
+		])('decides the pair: %s', (_pair, current, candidate, decision) => {
+			expect(compareVersions(current, candidate)).toBe(decision);
+		});
+
+		it('ignores the size when a page comes from another format', () => {
+			const [first] = measured(1832, 0.275, 0.295, 'png');
+			const mixed = [...source.slice(1), first];
+
+			expect(compareVersions(quality25, mixed)).toBe(WORSE);
+			expect(compareVersions(quality25, mixed.reverse())).toBe(WORSE);
+		});
+
+		it('ignores the size when a page of either version does not have it', () => {
+			const [first, ...others] = source;
+			const incomplete = [
+				{
+					...first,
+					metadata: {
+						...(first.metadata as ImageMetadata),
+						sourceSizeBytes: undefined,
+					},
+				},
+				...others,
+			];
+
+			expect(compareVersions(quality25, incomplete)).toBe(WORSE);
+		});
+	});
+
 	it('refuses a narrower version even when it has more detail', () => {
 		const current = repeat(5, page(1000, 1400, 0.1));
 		const candidate = repeat(5, page(900, 1260, 0.3));

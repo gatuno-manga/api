@@ -20,7 +20,10 @@ import { ChapterUpgrade } from '@books/infrastructure/database/entities/chapter-
 import { Chapter } from '@books/infrastructure/database/entities/chapter.entity';
 import { Page } from '@books/infrastructure/database/entities/page.entity';
 import { changeChapterOrigin } from '@books/infrastructure/database/queries/chapter-origin.queries';
-import { ImageMetadata } from '@common/domain/value-objects/image-metadata.vo';
+import {
+	ImageMetadata,
+	keepSource,
+} from '@common/domain/value-objects/image-metadata.vo';
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { moveReaderPositions } from '@users/infrastructure/database/queries/reader-position.queries';
@@ -428,7 +431,14 @@ export class TypeOrmChapterUpgradeRepositoryAdapter
 		if (!parts) {
 			await repository.update(id, {
 				path: newPath,
-				...(metadata ? { metadata: metadata as ImageMetadata } : {}),
+				...(metadata
+					? {
+							metadata: keepSource(
+								metadata as ImageMetadata,
+								page.metadata,
+							),
+						}
+					: {}),
 			} as Parameters<Repository<ChapterUpgradePage>['update']>[1]);
 			return;
 		}

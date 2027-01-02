@@ -2,8 +2,8 @@
 
 | Campo | Valor |
 |-------|-------|
-| **Status** | 🟡 Em andamento — F1 a F4 implementadas, com as diferenças da seção 2.6; F5 não iniciada; falta conferir comparações reais (seção 5) |
-| **Cobertura** | ~67 % (4 de 6 tarefas) |
+| **Status** | 🟡 Em andamento — F1 a F5 implementadas, com as diferenças das seções 2.6 e 2.7; falta conferir comparações reais (seção 5) |
+| **Cobertura** | 100 % do código (6 de 6 tarefas); a conferência em produção continua aberta |
 | **Esforço** | 10,5–14,5 dias-dev para o escopo completo; 2–2,5 d para o mínimo viável |
 | **Depende de** | Nada para F1 e F2; F3 depende de F1, de F2 e da issue #114 |
 
@@ -259,6 +259,38 @@ O contrato com o *scraper* não muda. A lista de capítulos do livro já traz `u
   execução seguinte, para uma imagem atrasada ainda achar a sua página.
 - **Decisão desatualizada.** Se a comparação mudou, a troca é recusada, e a decisão nova fica gravada para
   o administrador ver.
+
+### 2.7 O tamanho do arquivo recebido (F5)
+
+A proposta trocava `sizeBytes` por `sourceSizeBytes` na nota quando as duas versões o tivessem. ⚠️ A
+medição mostrou que isso criaria trocas erradas, então o campo **confirma** a nota, e não a substitui.
+
+Seis páginas do mesmo título da seção 1, com o ImageMagick: razão de `S` (candidata sobre atual) com o
+nosso WebP e com o arquivo recebido. Uma execução; a codificação é determinística.
+
+| Atual → candidata | Nosso WebP | Recebido | Só com o recebido (1,15) | Regra adotada | Correta? |
+|---|---|---|---|---|---|
+| JPEG 15 → original | 1,19 | 3,23 | Troca | Troca | ✅ |
+| JPEG 25 → original | 1,09 | 2,27 | Troca | Troca | ✅ |
+| JPEG 50 → original | 1,05 | 1,56 | Troca | Mantém | ⚠️ Não |
+| JPEG 35 → original | 1,02 | 1,78 | Troca | Mantém | ⚠️ Não |
+| JPEG 15 → JPEG 25 | 1,10 | 1,43 | Troca | Mantém | ⚠️ Não |
+| JPEG 25 → o mesmo, regravado em 95 | 1,00 | 2,87 | Troca errada | Mantém | ✅ |
+| Original → o mesmo, regravado em 95 | 1,00 | 1,56 | Troca errada | Mantém | ✅ |
+| Original → JPEG 25 regravado em 95 | 0,92 | 1,27 | Troca errada | Mantém | ✅ |
+| Reduzida → ampliada em JPEG 98 | 1,03 | 1,99 | Troca errada | Mantém | ✅ |
+| Reduzida → ampliada em PNG | 1,03 | 2,59 | Troca errada | Mantém | ✅ |
+
+**Regra 3, completa:** `S(candidata) ≥ 1,15 × S(atual)`; ou `≥ 1,07`, se a razão com os arquivos recebidos
+também for de 1,5 ou mais, com todas as páginas das duas versões no mesmo formato e com o tamanho.
+
+- O par do JPEG 25 da seção 2.3 passa a ser decidido certo. Os três erros que restam são para o lado
+  seguro: a versão atual fica, e o administrador ainda pode trocar.
+- Os limites 1,07 e 1,5 vêm de **um único título**, como o de 1,15 (seção 6).
+- O `file-processor` omite o campo no reprocessamento, que pode ler o nosso próprio arquivo. A API então
+  mantém o tamanho e o formato de origem que a página já tinha.
+- Uma fatia recebe a parte do arquivo proporcional à sua altura.
+- Os capítulos já guardados não têm o campo, e seguem com a regra de 1,15.
 
 ---
 
