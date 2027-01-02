@@ -7,7 +7,7 @@ describe('Liveness (e2e)', () => {
 	let app: INestApplication;
 
 	beforeAll(async () => {
-		process.env.APP_VERSION = '1.19.0';
+		process.env.APP_VERSION = '2.8.0';
 		app = await createE2EApp();
 	});
 
@@ -24,7 +24,7 @@ describe('Liveness (e2e)', () => {
 
 		// Assert
 		expect(response.status).toBe(200);
-		expect(response.body.version).toBe('1.19.0');
+		expect(response.body.version).toBe('2.8.0');
 		expect(response.body.status).toBe('ok');
 	});
 });

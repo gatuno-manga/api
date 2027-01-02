@@ -24,7 +24,7 @@ describe('GET /api/health/liveness', () => {
 	let app: INestApplication;
 
 	beforeAll(async () => {
-		process.env.APP_VERSION = '1.19.0';
+		process.env.APP_VERSION = '2.8.0';
 		const metric = { inc: jest.fn(), observe: jest.fn() };
 		const logger = {
 			setContext: jest.fn(),
@@ -74,7 +74,7 @@ describe('GET /api/health/liveness', () => {
 			info: { liveness: { status: 'up' } },
 			error: {},
 			details: { liveness: { status: 'up' } },
-			version: '1.19.0',
+			version: '2.8.0',
 		});
 		expect(response.headers['cache-control']).toBe(
 			'no-cache, no-store, must-revalidate',

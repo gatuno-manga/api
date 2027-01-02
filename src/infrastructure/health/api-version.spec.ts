@@ -44,27 +44,27 @@ describe('api version', () => {
 	describe('at runtime', () => {
 		it('should prefer APP_VERSION over the file of the image', () => {
 			// Arrange
-			writeFileSync(join(context, 'VERSION'), '1.19.0\n');
+			writeFileSync(join(context, 'VERSION'), '2.8.0\n');
 
 			// Act
 			const version = resolveApiVersion(
-				{ APP_VERSION: '2.0.0' },
+				{ APP_VERSION: '3.0.0' },
 				context,
 			);
 
 			// Assert
-			expect(version).toBe('2.0.0');
+			expect(version).toBe('3.0.0');
 		});
 
 		it('should answer the version of the image when APP_VERSION is empty', () => {
 			// Arrange
-			writeFileSync(join(context, 'VERSION'), '1.19.0\n');
+			writeFileSync(join(context, 'VERSION'), '2.8.0\n');
 
 			// Act
 			const version = resolveApiVersion({ APP_VERSION: ' ' }, context);
 
 			// Assert
-			expect(version).toBe('1.19.0');
+			expect(version).toBe('2.8.0');
 		});
 
 		it('should answer a development version when nothing sets one', () => {
@@ -79,13 +79,13 @@ describe('api version', () => {
 	describe('at image build', () => {
 		it('should take the build argument over the tags', () => {
 			// Arrange
-			writeGit({ HEAD: HEAD_SHA, 'refs/tags/v1.18.1': HEAD_SHA });
+			writeGit({ HEAD: HEAD_SHA, 'refs/tags/v2.7.0': HEAD_SHA });
 
 			// Act
-			const version = buildVersion('1.19.0-staging.abc1234');
+			const version = buildVersion('2.8.0-staging.abc1234');
 
 			// Assert
-			expect(version).toBe('1.19.0-staging.abc1234');
+			expect(version).toBe('2.8.0-staging.abc1234');
 		});
 
 		it('should answer the tag when HEAD is the newest release', () => {
@@ -94,8 +94,8 @@ describe('api version', () => {
 				HEAD: 'ref: refs/heads/main',
 				'refs/heads/main': HEAD_SHA,
 				'packed-refs': [
-					`${OLD_SHA} refs/tags/v1.9.0`,
-					`${OLD_SHA} refs/tags/v1.18.1`,
+					`${OLD_SHA} refs/tags/v2.6.1`,
+					`${OLD_SHA} refs/tags/v2.7.0`,
 					`^${HEAD_SHA}`,
 				].join('\n'),
 			});
@@ -104,22 +104,22 @@ describe('api version', () => {
 			const version = buildVersion();
 
 			// Assert
-			expect(version).toBe('1.18.1');
+			expect(version).toBe('2.7.0');
 		});
 
 		it('should mark a commit that is not the newest release', () => {
 			// Arrange
 			writeGit({
 				HEAD: HEAD_SHA,
-				'refs/tags/v1.9.0': HEAD_SHA,
-				'refs/tags/v1.18.1': OLD_SHA,
+				'refs/tags/v2.6.1': HEAD_SHA,
+				'refs/tags/v2.7.0': OLD_SHA,
 			});
 
 			// Act
 			const version = buildVersion();
 
 			// Assert
-			expect(version).toBe('1.18.1+aaaaaaa');
+			expect(version).toBe('2.7.0+aaaaaaa');
 		});
 
 		it('should answer a development version without tags or .git', () => {

@@ -42,7 +42,7 @@ export function ApiDocsLiveness() {
 					version: {
 						type: 'string',
 						description: 'Versão da API em execução',
-						example: '1.19.0',
+						example: '2.8.0',
 					},
 				},
 			},
