@@ -115,7 +115,7 @@ class BookListCoverDto {
 	deletedAt: Date | null;
 }
 
-class BookListCoverVariantDto {
+export class BookListCoverVariantDto {
 	@ApiProperty({ example: 150 })
 	width: number;
 

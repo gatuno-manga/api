@@ -989,4 +989,82 @@ describe('BookQueryService (Search Optimization)', () => {
 			).toHaveBeenCalledWith(1, 10);
 		});
 	});
+
+	describe('cover sizes of a single book', () => {
+		const processed = {
+			index: 1,
+			url: 'ab/second.webp',
+			variants: [
+				{ width: 600, path: 'ab/second_w600.webp' },
+				{ width: 300, path: 'ab/second_w300.webp' },
+			],
+		};
+		const unprocessed = {
+			index: 0,
+			url: 'ab/first.webp',
+			variants: null,
+		};
+		const sizes = [
+			{ width: 600, url: 'https://cdn/ab/second_w600.webp' },
+			{ width: 300, url: 'https://cdn/ab/second_w300.webp' },
+		];
+
+		beforeEach(() => {
+			(service as any).mediaUrlService.resolveUrl.mockImplementation(
+				(path: string | null) => `https://cdn/${path}`,
+			);
+			userAccessPolicyService.evaluateAccessForBook = jest
+				.fn()
+				.mockResolvedValue({ blocked: false });
+		});
+
+		it.each([
+			['its sizes', processed, sizes],
+			['an empty list while unprocessed', unprocessed, []],
+		])(
+			'should send the original selected cover with %s',
+			async (_case, cover, coverVariants) => {
+				bookRepository.findByIdWithDetails = jest
+					.fn()
+					.mockResolvedValue({ id: 'book-1', covers: [cover] });
+
+				const result = await service.getOne('book-1');
+
+				expect(result.cover).toBe(`https://cdn/${cover.url}`);
+				expect(result.coverVariants).toEqual(coverVariants);
+			},
+		);
+
+		it('should send an empty list when the book has no cover', async () => {
+			bookRepository.findByIdWithDetails = jest
+				.fn()
+				.mockResolvedValue({ id: 'book-1', covers: [] });
+
+			const result = await service.getOne('book-1');
+
+			expect(result.coverVariants).toEqual([]);
+		});
+
+		it('should send each cover of the book with its own sizes', async () => {
+			bookRepository.findById = jest.fn().mockResolvedValue({
+				id: 'book-1',
+				covers: [{ ...processed }, { ...unprocessed }],
+			});
+
+			const covers = await service.getCovers('book-1');
+
+			expect(covers).toEqual([
+				{
+					...unprocessed,
+					url: 'https://cdn/ab/first.webp',
+					coverVariants: [],
+				},
+				{
+					...processed,
+					url: 'https://cdn/ab/second.webp',
+					coverVariants: sizes,
+				},
+			]);
+		});
+	});
 });
