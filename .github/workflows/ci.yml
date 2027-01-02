@@ -63,7 +63,7 @@ jobs:
           node-version: '24.11.1'
       - name: Install semantic-release
         run: |
-          npm install --prefix "$RUNNER_TEMP/release" semantic-release
+          npm install --prefix "$RUNNER_TEMP/release" semantic-release@25.0.9 @semantic-release/commit-analyzer@13.0.1
           cp scripts/release/next-version.mjs "$RUNNER_TEMP/release/"
       - name: Next release version
         id: release
