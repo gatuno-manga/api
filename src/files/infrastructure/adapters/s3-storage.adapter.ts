@@ -73,7 +73,7 @@ export class S3StorageAdapter implements StoragePort {
 			);
 		} catch (error) {
 			this.logger.error(`Error deleting file from S3: ${fileKey}`, error);
-			// Não relançamos erro para manter compatibilidade com deleteFile atual (non-throwing)
+			throw error;
 		}
 	}
 
