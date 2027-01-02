@@ -207,6 +207,7 @@ O EMQX passa a usar o certificado renovado em cerca de 2 minutos, sem reiniciar.
 | `HEALTH_HEAP_LIMIT_MB` | Limite de heap, em MB, do health check. | `300` |
 | `HEALTH_RSS_LIMIT_MB` | Limite de RSS, em MB, do health check. | `500` |
 | `HEALTH_DISK_THRESHOLD_PERCENT` | Fração de uso do disco que reprova o health check do storage. | `0.7` |
+| `APP_VERSION` | Versão que o `/api/health/liveness` informa. A imagem do CI já a traz; o build do `Dockerfile.prod` usa a tag `v*` mais nova do clone; sem nada disso, `0.0.0-dev`. | - |
 
 # 🤝 Contribuidores
 

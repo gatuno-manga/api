@@ -25,6 +25,31 @@ export function ApiDocsLiveness() {
 		ApiResponse({
 			status: 200,
 			description: 'Aplicação está viva',
+			schema: {
+				type: 'object',
+				required: ['status', 'version'],
+				properties: {
+					status: { type: 'string', example: 'ok' },
+					info: {
+						type: 'object',
+						example: { liveness: { status: 'up' } },
+					},
+					error: { type: 'object', example: {} },
+					details: {
+						type: 'object',
+						example: { liveness: { status: 'up' } },
+					},
+					version: {
+						type: 'string',
+						description: 'Versão da API em execução',
+						example: '2.8.0',
+					},
+				},
+			},
+		}),
+		ApiResponse({
+			status: 503,
+			description: 'Aplicação está encerrando',
 		}),
 	);
 }

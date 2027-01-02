@@ -1,4 +1,9 @@
-.git
+.git/*
+# Somente o necessário para a versão da API (nunca .git/config)
+!.git/HEAD
+!.git/packed-refs
+!.git/refs/heads
+!.git/refs/tags
 .gitignore
 
 node_modules
